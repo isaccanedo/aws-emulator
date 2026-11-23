@@ -1,0 +1,132 @@
+[package]
+name = "service-com-amazonaws-elasticbeanstalk-awselasticbeanstalkservice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Amazon S3 client the two creates that build a resource FROM a caller-named archive
+# (CreateApplicationVersion's SourceBundle, CreatePlatformVersion's
+# PlatformDefinitionBundle) download that archive with, over the in-process callback
+# into this same emulator (no network client feature is enabled: the transport is the
+# emulator's own).
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# The digest and the hexadecimal rendering a scheduled managed action's `ActionId` is
+# derived with, from the environment, the work and the window that identify it. Already
+# this crate's (the source-bundle suite checksums an archive with the same two), so the
+# id needs no hash or codec written here.
+sha2 = { workspace = true }
+hex = { workspace = true }
+# An Elastic Beanstalk source bundle is a single .zip (or .war, which is one too), and
+# `CreateApplicationVersion$Process` pre-processes the files INSIDE it, so the archive
+# format is read by the archive reader rather than by this emulator.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# The HTTP/1.1 server the socket an environment's own address is served on speaks
+# (`src/state/environment_plane_endpoint.rs`): the core hands that socket a plain TCP
+# connection, so the HTTP framing on it is the `hyper` server's rather than this
+# emulator's. `hyper-util` carries the tokio IO and timer adapters for it, and
+# `http-body-util` the bounded body reader and the one-shot body.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+# `rquickjs` is the QuickJS JavaScript engine, embedded in this process, which is what RUNS
+# the application an environment deploys: an Elastic Beanstalk environment's observable
+# outputs — the log lines the compiled environment information carries and the content the
+# environment's own address serves — are produced by the deployed bundle's own entry point,
+# so that code is executed rather than interpreted by hand (`state::application_runtime`).
+# It is also a NATIVE component: `rquickjs-sys` compiles the QuickJS C sources with `cc`
+# inside this build, so nothing is fetched or started outside this process.
+rquickjs = "0.14"
+# Parses the `env.yaml` manifest and the `.ebextensions/*.config` files that
+# pre-processing validates; yaml-rust2 is the pure-Rust YAML 1.2 implementation the
+# other services that read caller-supplied YAML use (YAML 1.2 is a superset of JSON,
+# which a configuration file may be written in instead).
+yaml-rust2 = { version = "0.10", default-features = false }
+# The AWS SDK for SNS, driven over the in-process callback
+# (`OperationContext::callback`): an environment whose configuration names an Elastic
+# Beanstalk notification topic has its events published to that topic with `Publish`, and
+# a configuration naming only an endpoint has the topic created and the endpoint
+# subscribed (`state::event_notifications`). Only the generated client is needed — the
+# emulator supplies the transport.
+aws-sdk-sns = { version = "1", default-features = false }
+# Decodes the base64 the WSGI server side of the Python platform encodes a response body as
+# (`state::python_application`), so the BYTES a deployed application answered reach the client
+# unchanged whether or not they are text.
+base64 = "0.22"
+# The ONE shared evaluation of IAM policy documents against a request, which the
+# authorization gate (`service::authorization`) takes its decision through.
+service-common = { path = "../common" }
+# The account's own identities: the IAM store holds the role session a temporary
+# credential speaks for and the user a long-term key belongs to, plus the policy documents
+# in force on each, which is what that gate reads the caller's permissions from.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+# A configuration option's published `Regex` restriction is "the regular expression pattern
+# that a string configuration option value with this restriction must match", so
+# `ValidateConfigurationSettings` matches a desired value against it with a
+# regular-expression engine rather than reading the pattern by hand.
+regex = "1"
+
+# The CONTAINED Python interpreter the application of an environment on a PYTHON platform is
+# run by (`state::python_application`), reached through the Lambda service crate, which is
+# where this workspace's ONE embedded Python execution substrate lives
+# (`state::execution::python`). Reused rather than stood up a second time here, so a deployed
+# application runs under exactly the containment and the bounds that engine already enforces,
+# and this crate adds no execution surface of its own: it supplies the bundle's own modules,
+# the WSGI entry point its platform starts and the ceilings one run is given, and nothing
+# else.
+#
+# Capability class: an execution substrate. What it re-opens is answered by that engine — the
+# interpreter is built with its host-reaching features compiled out, its native modules are
+# an allow-list that leaves every socket, subprocess, memory-map and host-library module
+# unregistered, the operating-system modules a run can import are the workspace's own
+# in-memory ones, and every bound (wall clock, steps, memory, recursion, output size) lives
+# in host code no run can reach. It brings no build-time code of its own beyond the generated
+# service scaffolding every service crate here builds.
+service-com-amazonaws-lambda-awsgirapiservice = { workspace = true }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# Declares one suite module per `tests/all/<name>.rs`, so the single `all` test
+# target needs no hand-written list of them.
+automod = { workspace = true }
+# The source-bundle suite mounts the S3 service beside Elastic Beanstalk on one engine,
+# because CreateApplicationVersion and CreatePlatformVersion download the archive their
+# request names by calling object storage in process.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+# The pre-processing suite writes the source bundles it uploads in memory, the way a
+# caller writes the .zip it uploads.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# SNS is mounted beside Elastic Beanstalk on one engine in the environment-notification
+# suite, because an environment's notifications are published to an SNS topic and the
+# delivery is asserted where a client sees it: on the queue subscribed to that topic.
+service-com-amazonaws-sns-amazonsimplenotificationservice = { workspace = true }
+# SQS is mounted with it, because that subscriber is a queue and the delivered
+# notification is read from it.
+service-com-amazonaws-sqs-amazonsqs = { workspace = true }
+# CloudWatch Logs is mounted beside Elastic Beanstalk on one engine in the deployed-
+# application suite, because an environment whose configuration turns instance log
+# streaming on publishes its log groups and delivers the application's own output into
+# them by calling that service in process — and the suite asserts the groups, their
+# retention and their events where a client reads them: in CloudWatch Logs itself.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+
+[lints]
+workspace = true

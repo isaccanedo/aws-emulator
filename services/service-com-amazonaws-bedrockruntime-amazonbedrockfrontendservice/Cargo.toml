@@ -1,0 +1,116 @@
+[package]
+name = "service-com-amazonaws-bedrockruntime-amazonbedrockfrontendservice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+# The shared request-claim rule for a SigV4 signing name several services share,
+# and the `vnd.amazon.eventstream` framing seam the two streaming operations use.
+service-common = { path = "../common" }
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+# `time` beyond the workspace's own features: `InvokeGuardrailChecks` bounds the wait
+# for its (blocking-pool) check evaluation with `tokio::time::timeout`.
+tokio = { workspace = true, features = ["time"] }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Encodes and decodes one `application/vnd.amazon.eventstream` frame: the two
+# streaming operations add Bedrock's `p` padding member to each frame's payload,
+# which the protocol's own serializer cannot write (it is not a modelled member).
+aws-smithy-eventstream = "0.60"
+# Mints the 12-character async-invoke id embedded in an `invocationArn`.
+sha2 = { workspace = true }
+# The gzip framing of a delivered invocation-logging object (`state::invocation_logging`):
+# a vended-log file IS a gzip stream, so it is written with the maintained DEFLATE
+# implementation this workspace already frames its other delivered logs with.
+flate2 = "1"
+# The UTC calendar fields a delivered invocation-logging object's key is partitioned by,
+# read with the maintained calendar crate rather than by slicing a rendered stamp.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+# Encodes the opaque `ListAsyncInvokes` page token.
+hex = { workspace = true }
+# The H.264 encoder and the MP4 writer behind the media object a finished asynchronous
+# invocation delivers (`state::async_invoke_video`): the frames this emulator renders are
+# encoded and written by maintained implementations, so the object a client reads out of
+# its bucket is a real video file any player decodes rather than bytes shaped like one.
+# `openh264` is a NATIVE component: its `-sys` crate compiles the bundled Cisco C++ sources
+# with `cc` at build time (as `aws-lc-sys` and `vorbis_rs` already do here), and it is a
+# library computing over frames in-process — it opens no listener, starts no process, reads
+# no file and makes no outbound connection.
+openh264 = "0.9"
+mp4 = "0.14"
+# The 8x8 bitmap font the rendered frames are lettered with — the same font this
+# emulator's CloudWatch metric widgets label their axes with.
+font8x8 = "0.3"
+
+# The CloudWatch metric store an inference publishes its token volume into
+# (`state::invocation_metrics`): the datapoints go into the store `PutMetricData` writes
+# and `GetMetricStatistics` / `ListMetrics` read, which is reached through the shared
+# engine and needs the owning service's state TYPE.
+service-com-amazonaws-cloudwatch-graniteserviceversion20100801 = { workspace = true }
+
+# The Amazon S3 object store a finished asynchronous invocation writes its output into
+# (`state::async_invoke_output`): the object goes into the store `PutObject` writes and
+# `GetObject` / `ListObjectsV2` read, so a client reads an invocation's output through
+# Amazon S3's own operations. Reached through the shared engine, which needs the owning
+# service's state TYPE.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+
+# The PII recognizer behind the sensitive-information guardrail check
+# (`state::guardrail_checks`): this emulator already has ONE rule set placing every
+# PII entity type, the one Comprehend's `DetectPiiEntities` answers from
+# (`ops::contains_pii_entities::detect_pii_spans`), so the check reads it rather than
+# growing a second copy of the same 30-odd published forms.
+service-com-amazonaws-comprehend-comprehend-20171127 = { workspace = true }
+# Toxicity engine behind the content-filter guardrail check: an English
+# profanity/abuse analyser that classifies a string into categories (offensive,
+# mean, sexual) each at a mild/moderate/severe level. The same engine this
+# emulator's Comprehend toxicity analysis runs.
+rustrict = "0.7"
+# Regular-expression engine behind the prompt-attack rules in
+# `state::guardrail_checks`: it matches each published attack form over the
+# submitted messages in linear time, so no message can make one request backtrack.
+# The account-enforced guardrail's word policy (`state::enforced_guardrail`) matches
+# with it too: every word the policy blocks goes into ONE pattern, so a request's
+# text is scanned once in linear time however many words are configured.
+regex = "1.12"
+# The byte-pair tokenizer every token count of this service is measured with
+# (`state::count_text_tokens`): it ships the published `cl100k_base` vocabulary, so a
+# prompt is counted at the granularity a model's own tokenizer counts it at instead of
+# by a character heuristic.
+tiktoken-rs = "0.12"
+# The two readings a guardrail's topic policy places text with (`state::guardrail_topics`):
+# the published English function-word list, so the words that carry no subject of their own
+# are discounted from a published list rather than from one written out here, and the
+# Snowball English stemmer, so a topic configured in one inflection of a term is placed in
+# text spelling that term in another.
+stop-words = "0.8"
+rust-stemmers = "1.2"
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+sha2 = { workspace = true }
+hex = { workspace = true }
+# The CloudWatch Logs emulator the invocation-logging suite reads a delivered log
+# event back through (`tests/all/model_invocation_log_cloud_watch_delivery.rs`): the
+# event is asserted where a client polls for it, `FilterLogEvents` over the group the
+# configuration named, with that service mounted on the same shared engine the
+# assembled emulator runs it on.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+
+[lints]
+workspace = true

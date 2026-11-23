@@ -1,0 +1,48 @@
+[package]
+name = "service-com-amazonaws-pcaconnectorad-pcaconnectorad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+# Reads the base64url payload a presented pagination token carries, so the refusal
+# can name the wrapping schema that token declares.
+service-common = { path = "../common" }
+# The principal a request's access key id speaks for: the session STS minted it for, read
+# through that service's own resolver (`state::authorization`).
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+# The identity-based policies and the permissions boundary in force on that principal, read
+# through the IAM service's own accessors (`state::authorization`).
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+sha2 = { workspace = true }
+hex = { workspace = true }
+# The Directory Service control plane, mounted beside this one in the
+# directory-registration authorization suite: whether a registration can be
+# authorized at all depends on a directory THAT service creates and deletes, so the
+# rule can only be driven end to end with the owner of directories on the same
+# engine. DEV-ONLY: this crate depends on no other service's crate outside its tests.
+service-com-amazonaws-directoryservice-directoryservice-20150416 = { workspace = true }
+
+[lints]
+workspace = true

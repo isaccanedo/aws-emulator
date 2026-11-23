@@ -1,0 +1,38 @@
+[package]
+name = "service-com-amazonaws-m2-awssupernovacontrolplaneservice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Minting opaque resource identifiers and encoding opaque pagination tokens.
+sha2 = { workspace = true }
+hex = { workspace = true }
+# The tree's ONE resource-ARN parse, and the ONE collecting half of a pre-handler
+# constraint refusal (the framework's violations with each echoed value restored to the
+# bytes the caller sent).
+service-common = { path = "../common" }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+
+[lints]
+workspace = true

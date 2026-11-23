@@ -1,0 +1,105 @@
+[package]
+name = "service-com-amazonaws-directoryservice-directoryservice-20150416"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Encodes/decodes the opaque NextToken cursor the paginated operations issue.
+hex = { workspace = true }
+# Decodes the PEM/DER X.509 certificate RegisterCertificate is called with, so the
+# CommonName and ExpiryDateTime reported back are the certificate's own values.
+x509-cert = { version = "0.2", features = ["pem"] }
+# The STS store, for the identity an access key id speaks for: the principal
+# `sts:GetCallerIdentity` answers for the credentials a request signed with.
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+# The IAM store, for the identity-based policy documents in force on that principal.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+# The CloudWatch Logs store a directory's log subscription forwards its domain controller
+# security logs INTO (`state::security_log`): the records go into that service's own store
+# in the shared engine, through its own record types, so what was forwarded is what
+# `logs:FilterLogEvents` reports.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+# The SNS store, for the topic a `RegisterEventTopic` binds a directory to: topics are that
+# service's resources, so whether one is there to publish status messages to — and with it
+# the `TopicStatus` `DescribeEventTopics` reports — is knowable only from its own store
+# (`state::event_topics`).
+service-com-amazonaws-sns-amazonsimplenotificationservice = { workspace = true }
+# The PCA Connector for AD store, for the connector an `EnableCAEnrollmentPolicy` enrolls a
+# directory's clients through: connectors are that service's resources, so whether one
+# exists, is this directory's and is in an active state is knowable only from its own store
+# (`state::ca_enrollment_policy`).
+service-com-amazonaws-pcaconnectorad-pcaconnectorad = { workspace = true }
+# `iam_authorization`: the shared evaluation of those documents against an action on a
+# resource, `iam_role`: which IAM entity a principal ARN names, and `ad_directories`: the
+# shared inventory of the account's directories, which this control plane creates and
+# deletes and the Directory Service DATA plane reads.
+service-common = { path = "../common" }
+# The AWS SDK for EC2, driven over the in-process callback
+# (`OperationContext::callback`): the subnets a directory's servers are placed in are EC2's
+# resources, so `state::ec2_subnets` asks EC2 which block and zone each one carries rather
+# than deciding it here. Only the generated client is needed — the emulator supplies the
+# transport.
+aws-sdk-ec2 = { version = "1", default-features = false }
+# Reads a subnet's CIDR block, so a directory server's address is counted out of the block
+# its subnet really carries (`state::directory_network::server_address`).
+ipnet = "2"
+# The engine behind a modelled `@pattern` at the boundary, used in
+# `service::model_pattern_refusals` to ask whether the boundary validator can compile one.
+regex = "1.13"
+# Evaluates a modelled `@pattern` that uses look-around, which the boundary's engine cannot
+# compile (`service::model_pattern_refusals`).
+fancy-regex = "0.16"
+# Derives the verifier a directory account's password is checked against
+# (`state::account_credentials`), so no password is held.
+sha2 = { workspace = true }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# The SNS service, mounted beside this one in the event-topic suites: a topic is that
+# service's resource, so that a binding is reported `Registered` only while SNS holds its
+# topic can only be driven end to end with the owner of topics on the same engine. Already
+# a dependency of `src/`; an integration test reaches it through this list.
+service-com-amazonaws-sns-amazonsimplenotificationservice = { workspace = true }
+# RFC 3986 percent-encoding, for the `@httpLabel` ARN the CA-enrollment suite sends to the
+# PCA Connector for AD service over its REST path (`tests/all/ca_enrollment_policy.rs`).
+percent-encoding = "2.3"
+# The PCA Connector for AD service, mounted beside this one in the CA-enrollment suite: a
+# policy's connector is that service's resource, so the rule can only be driven end to end
+# with the owner of connectors on the same engine. Already a dependency of `src/`; an
+# integration test reaches it through this list.
+service-com-amazonaws-pcaconnectorad-pcaconnectorad = { workspace = true }
+# The CloudWatch Logs service a directory's log subscription forwards into, so the
+# forwarding suite mounts it beside this one on the same engine and reads the delivered
+# records back through that service's own `FilterLogEvents` / `DescribeLogStreams`.
+# Already a dependency of `src/`; an integration test reaches it through this list.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+# Builds the self-signed certificates the certificate suite registers, so each row's
+# common name and expiry come from a real certificate rather than a fixed blob.
+rcgen = "0.13"
+# The EC2 service, mounted beside this one in the test harness: that a directory's servers
+# hold addresses out of the subnets a client minted with `ec2:CreateSubnet` can only be
+# driven end to end with the owner of subnets on the same engine. DEV-ONLY: `src/` reaches
+# EC2 over the in-process callback and names no other service's crate.
+service-com-amazonaws-ec2-amazonec2 = { workspace = true }
+
+[lints]
+workspace = true

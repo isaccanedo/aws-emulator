@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: CC0-1.0
+
+//! @op SendProcurementPortalValidation
+//!
+//! Starts the validation of a procurement portal preference: the operation "initiates the
+//! validation process by issuing a validation code that confirms ownership and
+//! connectivity of the configured procurement portal endpoint", so ISSUING that code is
+//! the work this call performs. A code is minted for the named preference
+//! ([`crate::state::ComAmazonawsInvoicingInvoicingState::issue_portal_validation_code`]),
+//! recorded against it as the outstanding one
+//! ([`crate::state::IssuedPortalValidation`]) and the call answers the modelled 200 with
+//! the preference's ARN.
+//!
+//! An ARN that names no stored preference is the modelled `ResourceNotFoundException`
+//! (HTTP 404) — there is nothing to validate, and no validation state is created for it.
+//!
+//! Issuing the code is one half of what the call does; the other is DELIVERING the test
+//! e-invoice that carries it to the endpoint the preference configures for it, and whether
+//! that delivery ARRIVED is what decides the answer. This emulator holds no procurement
+//! portal and opens no connection to one, so no test e-invoice is ever delivered to a
+//! configured endpoint: the call reports the delivery it could not make rather than a
+//! delivery nothing performed, as the modelled `ValidationException` (HTTP 400) — naming
+//! the delivery target it could not reach ([`undeliverable_test_einvoice`]) for a
+//! preference that configures the endpoint its test e-invoice goes to
+//! ([`test_einvoice_delivery_endpoint`]), and stating that the delivery was not confirmed
+//! ([`TEST_EINVOICE_DELIVERY_NOT_CONFIRMED`]) for one that configures none, where there is
+//! not even a target to name. The code it issued stays outstanding either way, which is
+//! what both refusals' own remedy rests on: a caller that finds the code in the portal's
+//! rejected-invoice log submits it to `VerifyProcurementPortalValidation` and completes the
+//! verification.
+//!
+//! The code never travels on the wire: the modelled output carries only
+//! `ProcurementPortalPreferenceArn`, because the real service delivers the code through
+//! the procurement portal the preference configures. A caller completes the flow by
+//! submitting the code it received to `VerifyProcurementPortalValidation`, which checks it
+//! against the outstanding one.
+//!
+//! A later send ISSUES AGAIN: the code it mints becomes the outstanding one, the previous
+//! code is retired and the fresh code carries its own failed-attempt budget — the count a
+//! refusal of `VerifyProcurementPortalValidation` reports counts submissions against the
+//! code currently outstanding, so asking for a new code (the remedy that refusal names)
+//! really does restore it. That is what a client asking for a fresh code gets. The
+//! `ClientToken` of `@idempotency` records nothing here, because no send of this emulator
+//! completes: a call that answers an error leaves no answer for a later one to replay, so
+//! a repeat of the token is a fresh attempt — it issues its own code and is answered on
+//! its own merits.
+//!
+//! Issuing a code writes no CONFIGURATION: no configuration member moves here, and no
+//! plane's verification status moves either — nothing has verified the connection until a
+//! code comes back. What the call DOES write is the validation state of the preference, so
+//! it advances `Version` and `LastUpdateDate` the way every applied write of this resource
+//! does ([`crate::state::StoredProcurementPortalPreference::record_write`]) — the refused
+//! delivery attempt is recorded, so a later `GetProcurementPortalPreference` /
+//! `ListProcurementPortalPreferences` reports the configuration the last configuration
+//! write left, at the version this call produced.
+//!
+//! ## Shape of an operation
+//!
+//! Each operation is a struct that owns the shared engine and implements
+//! [`smithy_server_runtime::Operation`]. The framework constructs one per service via
+//! `SendProcurementPortalValidation::new(engine)` and drives it through the centralized request walk:
+//! deserialize → validate → `handle` → serialize. You write ONLY the `handle` body.
+//!
+//! ## Reaching this service's state
+//!
+//! The engine is held on `self` (constructor-injected), NOT passed per request — so
+//! engine access is guaranteed by the time any request runs. Reach the store through
+//! [`crate::state::service_state`] and read and write it through the guard it hands back:
+//!
+//! ```ignore
+//!     let state = crate::state::service_state(&*self.engine)
+//!         .ok_or(/* a modelled server error */)?;
+//!     state.lock().your_field = /* ... */;
+//! ```
+//!
+//! `ctx` ([`smithy_server_runtime::OperationContext`]) carries request metadata only —
+//! headers, URI, method, and anything middleware placed in `ctx.parts().extensions`.
+//! The engine is NOT reached through `ctx`.
+//!
+//! @generated by the emulator core scaffold op-stub generator.
+//! Shared types live in `super::types`; the error channel in `crate::scaffolded`.
+//!
+//! ---
+//!
+//! # Modeled contract for `SendProcurementPortalValidation`
+//!
+//! What AWS documents for this operation, from this service's Smithy model. HTML is
+//! stripped and long entries are clipped at ` …`. For the FULL text of any one item,
+//! ask the model rather than reading the raw JSON:
+//!
+//! ```text
+//! smithy_query(query="doc",shape="<Shape>",member="<Member>",model_path="services/service-com-amazonaws-invoicing-invoicing/smithy-model/com-amazonaws-invoicing-invoicing.json")
+//! ```
+//!
+//! This feature API is subject to changing at any time. For more information, see the
+//! Amazon Web Services Service Terms (Betas and Previews). Sends a validation request for a
+//! procurement portal preference. This operation initiates the validation process by
+//! issuing a validation code that confirms ownership and connectivity of the configured
+//! procurement portal endpoint. Use VerifyProcurementPortalValidation to submit the
+//! received code and complete validation.
+//!
+//! ## Input
+//!
+//! * `ClientToken` (BasicStringWithoutSpace, len 0..1024, pattern ^\S+$, @idempotencyToken) —
+//!   A unique, case-sensitive identifier that you provide to ensure idempotency of the
+//!   request.
+//! * `ProcurementPortalPreferenceArn` (ProcurementPortalPreferenceArnString, len 1..256,
+//!   pattern ^arn:aws:invoicing::[0-9]{12}:procurement-portal-preference/[-a-zA-Z0-9]+$)
+//!   **required** — The Amazon Resource Name (ARN) of the procurement portal preference to
+//!   validate.
+//!
+//! ## Output
+//!
+//! * `ProcurementPortalPreferenceArn` (ProcurementPortalPreferenceArnString, len 1..256,
+//!   pattern ^arn:aws:invoicing::[0-9]{12}:procurement-portal-preference/[-a-zA-Z0-9]+$)
+//!   **required** — The Amazon Resource Name (ARN) of the procurement portal preference for
+//!   which the validation request was sent.
+//!
+//! ## Errors
+//!
+//! * `AccessDeniedException` (HTTP 403) — You don't have sufficient access to perform this
+//!   action.
+//! * `InternalServerException` (HTTP 500) — The processing request failed because of an
+//!   unknown error, exception, or failure.
+//! * `ResourceNotFoundException` (HTTP 404) — The resource could not be found.
+//! * `ThrottlingException` (HTTP 429) — The request was denied due to request throttling.
+//! * `ValidationException` (HTTP 400) — The input fails to satisfy the constraints specified
+//!   by an Amazon Web Services service.
+
+#[allow(unused_imports)]
+use super::types::*;
+
+// `#[operation_error]` below expands to an invocation of the LOCAL declarative
+// `smithy!` macro, which this line is what emits into the module. Without it the
+// expansion fails with `cannot find macro 'smithy' in this scope` and the
+// `SendProcurementPortalValidationError` enum is never produced.
+smithy_macros::smithy_model!("smithy-model/com-amazonaws-invoicing-invoicing.json");
+
+// The operation's MODELED errors. `#[operation_error]` accepts only variants the
+// model declares for this operation, so the scaffold's `NotImplemented` cannot live
+// here — hence the `SendProcurementPortalValidationError` alias below. An operation that models no errors
+// generates an UNINHABITED enum here, which is correct and expected: there is nothing
+// to construct until the model says otherwise.
+#[smithy_macros::operation_error("com.amazonaws.invoicing#SendProcurementPortalValidation")]
+#[derive(Debug)]
+pub enum SendProcurementPortalValidationErrorModeled {
+    AccessDeniedException(AccessDeniedException),
+    InternalServerException(InternalServerException),
+    ResourceNotFoundException(ResourceNotFoundException),
+    ThrottlingException(ThrottlingException),
+    ValidationException(ValidationException),
+}
+
+/// This operation's error channel, as the generated `impl Operation` names it
+/// (`crate::ops::send_procurement_portal_validation::SendProcurementPortalValidationError`). Wrapping the modeled enum is what
+/// lets a scaffolded operation answer 501 for one whose model declares no errors at all.
+pub type SendProcurementPortalValidationError = crate::scaffolded::Scaffolded<SendProcurementPortalValidationErrorModeled>;
+
+/// Lets `?` and `.into()` lift a modeled failure into the error channel, so an
+/// implemented handler writes `Err(SomeModeledError.into())` rather than naming the
+/// wrapper variant. See `crate::scaffolded` for how to drop the wrapper entirely once
+/// this operation is implemented.
+impl From<SendProcurementPortalValidationErrorModeled> for SendProcurementPortalValidationError {
+    fn from(modeled: SendProcurementPortalValidationErrorModeled) -> Self {
+        crate::scaffolded::Scaffolded::Modeled(modeled)
+    }
+}
+
+/// `ConnectionTestingMethod$TEST_ENV_REPLAY_TEST` — the connection test whose document is
+/// replayed into the procurement portal's TEST environment, one of the two methods a
+/// preference's `EinvoiceDeliveryPreference` states as "the method to use for testing the
+/// connection to the procurement portal" (`smithy_query(query="shape",
+/// shape="EinvoiceDeliveryPreference,ConnectionTestingMethod")`; under the other,
+/// `PROD_ENV_DOLLAR_TEST`, the document goes to the portal the preference itself
+/// configures).
+const CONNECTION_TEST_IN_THE_TEST_ENVIRONMENT: &str = "TEST_ENV_REPLAY_TEST";
+
+/// The endpoint the test e-invoice carrying the issued code is delivered to, or `None` for
+/// a preference that configures none.
+///
+/// Which endpoint that is follows the connection-testing method the preference's
+/// `EinvoiceDeliveryPreference` states: a test REPLAYED into the portal's test environment
+/// goes to that environment's own delivery endpoint
+/// (`TestEnvPreference$ProcurementPortalInstanceEndpoint`, "the endpoint URL where
+/// e-invoices are delivered in the test environment"), and a test document delivered to the
+/// portal the preference itself configures goes to
+/// `ProcurementPortalInstanceEndpoint`, "the endpoint URL where e-invoices are delivered to
+/// the procurement portal" (`smithy_query(query="shape",
+/// shape="ProcurementPortalPreference,TestEnvPreference")`). Both members are optional, so
+/// a preference may state neither.
+fn test_einvoice_delivery_endpoint(preference: &ProcurementPortalPreference) -> Option<&str> {
+    let replayed_into_the_test_environment = preference
+        .einvoice_delivery_preference
+        .as_ref()
+        .is_some_and(|delivery| {
+            delivery.connection_testing_method == CONNECTION_TEST_IN_THE_TEST_ENVIRONMENT
+        });
+    if replayed_into_the_test_environment {
+        return preference
+            .test_env_preference
+            .as_ref()
+            .and_then(|test_env| test_env.procurement_portal_instance_endpoint.as_deref());
+    }
+    preference.procurement_portal_instance_endpoint.as_deref()
+}
+
+/// The path under a configured endpoint that the test e-invoice is delivered to: the
+/// cXML invoice intake of the procurement portal, which is where the document carrying the
+/// validation code is POSTed.
+///
+/// Recorded behaviour, and FIXED text: the refusal below names the endpoint it could not
+/// deliver to with this suffix appended to the endpoint the preference configures, whatever
+/// that endpoint is.
+const TEST_EINVOICE_DELIVERY_PATH: &str = "/cxml/invoices";
+
+/// The delivery target of the test e-invoice: the endpoint the preference configures for it
+/// with the portal's cXML invoice path under it.
+///
+/// A single `/` joins the two, so an endpoint stored with a trailing slash names the same
+/// target as one stored without it — the path is one path however the endpoint spells its
+/// own end.
+fn test_einvoice_delivery_target(endpoint: &str) -> String {
+    format!(
+        "{}{TEST_EINVOICE_DELIVERY_PATH}",
+        endpoint.trim_end_matches('/')
+    )
+}
+
+/// The sentence a send is refused with when the test e-invoice could not be DELIVERED to
+/// the endpoint the preference configures for it: it names the delivery target that did not
+/// receive it and states the remedy — confirm the endpoint URL and try again.
+///
+/// Recorded behaviour: the only substituted part is the delivery target
+/// ([`test_einvoice_delivery_target`], the configured endpoint with the portal's cXML
+/// invoice path under it); every other word is fixed text for this error class.
+///
+/// Held to the bound the model gives the member it travels in
+/// ([`crate::service::validation::bounded_message`]), as every message this service words
+/// from stored values is — an endpoint is a `BasicStringWithoutSpace` of up to 1024
+/// characters, so a legal endpoint can word a sentence longer than `BasicString` holds.
+fn undeliverable_test_einvoice(endpoint: &str) -> ValidationException {
+    ValidationException {
+        message: Some(crate::service::validation::bounded_message(format!(
+            "We were unable to deliver the test e-invoice to the endpoint {}. Please confirm \
+             the endpoint URL is correct and reachable, then try again.",
+            test_einvoice_delivery_target(endpoint)
+        ))),
+        // `other` is one of the model's `ValidationExceptionReason` values
+        // ([`crate::ops::types::VALIDATION_EXCEPTION_REASON_VALUES`]): no member of the
+        // request is at fault — the delivery the call attempted did not arrive.
+        reason: Some("other".to_string()),
+        // The procurement-portal plane keys the text as `Message`
+        // ([`crate::ops::types::MessageKey`]).
+        message_key: MessageKey::Capitalised,
+        ..Default::default()
+    }
+}
+
+/// The sentence a send is refused with when there is no endpoint for the test e-invoice to
+/// be delivered to at all: it states that the delivery was not confirmed, that the code may
+/// still have reached the portal and been rejected by its business-rule validation, where to
+/// find it there, and what to do when it is not there.
+///
+/// Recorded behaviour, and FIXED text for this error class: it reproduces nothing of the
+/// request and nothing of the preference's state — the outcome it reports is the same for
+/// every preference whose connection test the service has no target for.
+const TEST_EINVOICE_DELIVERY_NOT_CONFIRMED: &str = "We could not confirm delivery of the test \
+     e-invoice. The OTP may have been sent but rejected by your procurement portal's \
+     business-rule validation. Check your portal's rejected-invoice log for the OTP (for \
+     example, in Coupa open Setup then Integrations then cXML Errors; in SAP Business Network \
+     review your Invoice Rules) and submit it to complete verification. If the OTP is not \
+     there, verify your portal configuration or contact support.";
+
+/// That refusal as this operation's modelled `ValidationException` (HTTP 400), keyed the
+/// way this plane's bodies key their text ([`MessageKey::Capitalised`]).
+fn test_einvoice_delivery_not_confirmed() -> ValidationException {
+    ValidationException {
+        message: Some(TEST_EINVOICE_DELIVERY_NOT_CONFIRMED.to_string()),
+        // `other` is one of the model's `ValidationExceptionReason` values
+        // ([`crate::ops::types::VALIDATION_EXCEPTION_REASON_VALUES`]): no member of the
+        // request is at fault — the delivery the call attempted was not confirmed.
+        reason: Some("other".to_string()),
+        message_key: MessageKey::Capitalised,
+        ..Default::default()
+    }
+}
+
+/// The `SendProcurementPortalValidation` operation.
+///
+/// Owns the shared engine (the constructor seam) and implements
+/// [`smithy_server_runtime::Operation`]. Generic over the engine type `Eng`, so this
+/// crate names no concrete engine type: a migrated service that needs state picks a
+/// concrete engine where it mounts the service, not here.
+pub struct SendProcurementPortalValidation<Eng> {
+    engine: ::std::sync::Arc<Eng>,
+}
+
+impl<Eng> SendProcurementPortalValidation<Eng> {
+    /// Construct the operation from the shared engine. INFALLIBLE — the engine is a
+    /// construction-time dependency, so engine access is guaranteed by the time any
+    /// request runs. Called by the generated `EmulatedService::new(engine)` constructor.
+    pub fn new(engine: ::std::sync::Arc<Eng>) -> Self {
+        Self { engine }
+    }
+}
+
+impl<Eng: ::std::marker::Send + ::std::marker::Sync + 'static> smithy_server_runtime::Operation
+    for SendProcurementPortalValidation<Eng>
+{
+    type Input = SendProcurementPortalValidationInput;
+    type Output = SendProcurementPortalValidationOutput;
+    type Error = SendProcurementPortalValidationError;
+
+    const NAME: &'static str = "SendProcurementPortalValidation";
+    const INPUT_SCHEMA: &'static ::aws_smithy_schema::Schema = super::types::SEND_PROCUREMENT_PORTAL_VALIDATION_INPUT_SCHEMA;
+    const OUTPUT_SCHEMA: &'static ::aws_smithy_schema::Schema = super::types::SEND_PROCUREMENT_PORTAL_VALIDATION_OUTPUT_SCHEMA;
+    const SUCCESS_STATUS: u16 = 200u16;
+
+    async fn handle(
+        &self,
+        input: Self::Input,
+        ctx: &smithy_server_runtime::OperationContext<'_>,
+    ) -> Result<Self::Output, Self::Error> {
+        let _ = ctx;
+        let state = crate::state::service_state(&*self.engine).ok_or_else(|| {
+            SendProcurementPortalValidationErrorModeled::InternalServerException(
+                crate::state::state_unavailable(),
+            )
+        })?;
+        let mut store = state.lock();
+        // `@idempotencyToken`: a token records an ANSWER for a later call to replay, and no
+        // send of this emulator has one — every call answers one of the two refusals below,
+        // so there is nothing to replay. A repeat of the token is therefore a fresh attempt
+        // at the delivery, issuing its own code and answered on its own merits.
+        let _ = input.client_token;
+
+        // The ARN has to name a preference this emulator holds: validation is state
+        // ABOUT a preference, so there is nothing to start for one that does not exist.
+        // The model declares `ResourceNotFoundException` (HTTP 404) for exactly this, and
+        // it is answered before anything is issued, so no validation state is created for
+        // a preference that is not there.
+        if !store
+            .procurement_portal_preferences
+            .contains_key(&input.procurement_portal_preference_arn)
+        {
+            return Err(
+                SendProcurementPortalValidationErrorModeled::ResourceNotFoundException(
+                    crate::state::no_such_procurement_portal_preference(
+                        &input.procurement_portal_preference_arn,
+                    ),
+                )
+                .into(),
+            );
+        }
+
+        // Issuing the code IS this operation's work, so this call writes the validation
+        // state of the preference: the code it mints becomes the outstanding one and any
+        // code an earlier send left is retired, which is what a client asking for a fresh
+        // code gets. The code is DRAWN, so neither this call's position in the service's
+        // issues nor anything of the request decides it.
+        let code = store.issue_portal_validation_code();
+        let issued_at = crate::state::now();
+        // The same resolution as the one above, repeated only because the check in between
+        // borrows the store immutably: there is ONE not-found refusal on this path, and
+        // under the single lock held here this arm cannot fire — it answers with that same
+        // modelled 404 rather than panicking if it ever could.
+        let stored = store
+            .procurement_portal_preferences
+            .get_mut(&input.procurement_portal_preference_arn)
+            .ok_or_else(|| {
+                SendProcurementPortalValidationErrorModeled::ResourceNotFoundException(
+                    crate::state::no_such_procurement_portal_preference(
+                        &input.procurement_portal_preference_arn,
+                    ),
+                )
+            })?;
+        // The code is kept in state and never put on the wire: the modelled output carries
+        // only the ARN, because the real service delivers the code through the configured
+        // procurement portal. Issuing it is also what gives the new code its own
+        // failed-attempt budget — the count a refusal of
+        // `VerifyProcurementPortalValidation` reports is the count against the code
+        // currently outstanding, and asking for a new code is the remedy that refusal
+        // names — so the write goes through
+        // [`crate::state::StoredProcurementPortalPreference::issue_validation`], which
+        // records the code and starts that count again. Nothing of the preference's
+        // CONFIGURATION is touched and no plane's verification status moves — nothing has
+        // verified the connection until that code comes back through
+        // `VerifyProcurementPortalValidation` — but the write itself is one version of the
+        // resource, which that helper records.
+        stored.issue_validation(code, issued_at);
+
+        // The code is issued; DELIVERING the test e-invoice that carries it to the portal
+        // is the other half of this call, and this emulator holds no procurement portal and
+        // opens no connection to one, so that document reaches no endpoint. The call reports
+        // the delivery it could not make rather than one nothing performed: it names the
+        // delivery target the document did not reach when the preference configures the
+        // endpoint that document goes to, and states that the delivery was not confirmed
+        // when it configures none, where there is no target to name. The code stays
+        // outstanding either way, because both refusals' own remedy is to submit the code
+        // the portal logged as rejected.
+        Err(
+            SendProcurementPortalValidationErrorModeled::ValidationException(
+                match test_einvoice_delivery_endpoint(&stored.preference) {
+                    Some(endpoint) => undeliverable_test_einvoice(endpoint),
+                    None => test_einvoice_delivery_not_confirmed(),
+                },
+            )
+            .into(),
+        )
+    }
+}

@@ -1,0 +1,597 @@
+// SPDX-License-Identifier: CC0-1.0
+
+//! @op UpdateProcurementPortalPreferenceStatus
+//!
+//! Moves the VERIFICATION STATUS of the procurement portal preference [`crate::state`]
+//! holds for the ARN the request names. A procurement portal preference carries one
+//! status per feature plane — e-invoice delivery and purchase order retrieval — and this
+//! operation states, per plane, the status that plane now holds and the reason that
+//! explains the move:
+//!
+//! * a plane whose status this request STATES, and whose stored configuration ENABLES it,
+//!   takes that status, and its status reason becomes the reason stated alongside it — the
+//!   reason member documents itself as "the
+//!   reason for the … status update, providing context for the change", so the reason a
+//!   plane reports is the context given with the update that set its current status, and
+//!   an update that gives none leaves the plane with no reason rather than with the
+//!   previous status's one;
+//! * a plane whose status this request does NOT state keeps the status and the reason the
+//!   last write left: the same rule `PutProcurementPortalPreference` and
+//!   `UpdateInvoiceUnit` follow for a member the request omits;
+//! * the write advances `Version` and `LastUpdateDate`, as every write of this resource
+//!   does, and leaves the identity members, the configuration and `CreateDate` alone —
+//!   none of them is a member of this input;
+//! * a request that states NO status asks for no status update, and a reason stated for a
+//!   plane whose status it does not state gives context for an update that is not
+//!   happening: both are refused with the modelled `ValidationException`, a combination of
+//!   members the model cannot express (every member of this input is optional on its own),
+//!   the same way `crate::state::resolve_marketplace_punch_out` refuses the
+//!   one `PutProcurementPortalPreference` cannot express;
+//! * a status stated for a plane the STORED configuration leaves disabled is refused with
+//!   the modelled `ValidationException` and writes nothing: a plane's status is the state
+//!   of the portal connection its configuration gives it, so a disabled plane has no
+//!   status for this call to move — the rule
+//!   [`crate::state::check_plane_enabled_for_status`] holds, the other face of the
+//!   [`crate::state::apply_plane_verification_statuses`] the create and the configuration
+//!   update apply, so no write of this resource can leave it reporting a status for a
+//!   plane its configuration disables;
+//! * a status stated for a plane that asks for a MOVE the caller may not make — into a
+//!   status the service assigns itself, or between a pair the lifecycle does not provide —
+//!   is refused with the modelled `ValidationException` and writes nothing: the rule
+//!   [`crate::state::caller_requested_transition_violations`] holds, consulted for every
+//!   plane the request states before anything is written, and the refusal states the
+//!   DETAIL the request asked for together with every rule that detail violates
+//!   ([`invalid_status_transition`]);
+//! * an ARN this service holds no preference for is the modelled
+//!   `ResourceNotFoundException`.
+//!
+//! Which status values a plane may hold is the model's business
+//! (`ProcurementPortalPreferenceStatus`), so the boundary validator refuses a value
+//! outside that enum before this handler runs; nothing here re-states that set. WHICH
+//! plane may hold a status at all is the resource's own rule instead of the model's: the
+//! model cannot express a constraint between these status members and the configuration's
+//! `…Enabled` flags — they are members of different operations' inputs — so that rule is
+//! applied here, where the stored configuration is known.
+//!
+//! ## Shape of an operation
+//!
+//! Each operation is a struct that owns the shared engine and implements
+//! [`smithy_server_runtime::Operation`]. The framework constructs one per service via
+//! `UpdateProcurementPortalPreferenceStatus::new(engine)` and drives it through the centralized request walk:
+//! deserialize → validate → `handle` → serialize. You write ONLY the `handle` body.
+//!
+//! ## Reaching this service's state
+//!
+//! The engine is held on `self` (constructor-injected), NOT passed per request — so
+//! engine access is guaranteed by the time any request runs. Reach the store through
+//! [`crate::state::service_state`] and read and write it through the guard it hands back:
+//!
+//! ```ignore
+//!     let state = crate::state::service_state(&*self.engine)
+//!         .ok_or(/* a modelled server error */)?;
+//!     state.lock().your_field = /* ... */;
+//! ```
+//!
+//! `ctx` ([`smithy_server_runtime::OperationContext`]) carries request metadata only —
+//! headers, URI, method, and anything middleware placed in `ctx.parts().extensions`.
+//! The engine is NOT reached through `ctx`.
+//!
+//! @generated by the emulator core scaffold op-stub generator.
+//! Shared types live in `super::types`; the error channel in `crate::scaffolded`.
+//!
+//! ---
+//!
+//! # Modeled contract for `UpdateProcurementPortalPreferenceStatus`
+//!
+//! What AWS documents for this operation, from this service's Smithy model. HTML is
+//! stripped and long entries are clipped at ` …`. For the FULL text of any one item,
+//! ask the model rather than reading the raw JSON:
+//!
+//! ```text
+//! smithy_query(query="doc",shape="<Shape>",member="<Member>",model_path="services/service-com-amazonaws-invoicing-invoicing/smithy-model/com-amazonaws-invoicing-invoicing.json")
+//! ```
+//!
+//! This feature API is subject to changing at any time. For more information, see the
+//! Amazon Web Services Service Terms (Betas and Previews). Updates the status of a
+//! procurement portal preference, including the activation state of e-invoice delivery and
+//! purchase order retrieval features.
+//!
+//! ## Input
+//!
+//! * `ClientToken` (BasicStringWithoutSpace, len 0..1024, pattern ^\S+$, @idempotencyToken) —
+//!   A unique, case-sensitive identifier that you provide to ensure idempotency of the
+//!   request.
+//! * `EinvoiceDeliveryPreferenceStatus` (ProcurementPortalPreferenceStatus, one of: ACTIVE |
+//!   PENDING_VERIFICATION | SUSPENDED | TEST_FAILED | TEST_INITIALIZATION_FAILED |
+//!   TEST_INITIALIZED | VALIDATED) — The updated status of the e-invoice delivery preference.
+//! * `EinvoiceDeliveryPreferenceStatusReason` (BasicString, len 0..1024, pattern ^[\s\S]*$) —
+//!   The reason for the e-invoice delivery preference status update, providing context for
+//!   the change.
+//! * `ProcurementPortalPreferenceArn` (ProcurementPortalPreferenceArnString, len 1..256,
+//!   pattern ^arn:aws:invoicing::[0-9]{12}:procurement-portal-preference/[-a-zA-Z0-9]+$)
+//!   **required** — The Amazon Resource Name (ARN) of the procurement portal preference to
+//!   update.
+//! * `PurchaseOrderRetrievalPreferenceStatus` (ProcurementPortalPreferenceStatus, one of:
+//!   ACTIVE | PENDING_VERIFICATION | SUSPENDED | TEST_FAILED | TEST_INITIALIZATION_FAILED |
+//!   TEST_INITIALIZED | VALIDATED) — The updated status of the purchase order retrieval
+//!   preference.
+//! * `PurchaseOrderRetrievalPreferenceStatusReason` (BasicString, len 0..1024, pattern
+//!   ^[\s\S]*$) — The reason for the purchase order retrieval preference status update,
+//!   providing context for the change.
+//!
+//! ## Output
+//!
+//! * `ProcurementPortalPreferenceArn` (ProcurementPortalPreferenceArnString, len 1..256,
+//!   pattern ^arn:aws:invoicing::[0-9]{12}:procurement-portal-preference/[-a-zA-Z0-9]+$)
+//!   **required** — The Amazon Resource Name (ARN) of the procurement portal preference with
+//!   updated status.
+//!
+//! ## Errors
+//!
+//! * `AccessDeniedException` (HTTP 403) — You don't have sufficient access to perform this
+//!   action.
+//! * `ConflictException` (HTTP 409) — The request could not be completed due to a conflict
+//!   with the current state of the resource. This exception occurs when a concurrent
+//!   modification is detected during an update operation, or when attempting to create a
+//!   resource that already exists.
+//! * `InternalServerException` (HTTP 500) — The processing request failed because of an
+//!   unknown error, exception, or failure.
+//! * `ResourceNotFoundException` (HTTP 404) — The resource could not be found.
+//! * `ServiceQuotaExceededException` (HTTP 402) — The request was rejected because it
+//!   attempted to create resources beyond the current Amazon Web Services account limits. The
+//!   error message describes the limit exceeded.
+//! * `ThrottlingException` (HTTP 429) — The request was denied due to request throttling.
+//! * `ValidationException` (HTTP 400) — The input fails to satisfy the constraints specified
+//!   by an Amazon Web Services service.
+
+#[allow(unused_imports)]
+use super::types::*;
+
+// `#[operation_error]` below expands to an invocation of the LOCAL declarative
+// `smithy!` macro, which this line is what emits into the module. Without it the
+// expansion fails with `cannot find macro 'smithy' in this scope` and the
+// `UpdateProcurementPortalPreferenceStatusError` enum is never produced.
+smithy_macros::smithy_model!("smithy-model/com-amazonaws-invoicing-invoicing.json");
+
+// The operation's MODELED errors. `#[operation_error]` accepts only variants the
+// model declares for this operation, so the scaffold's `NotImplemented` cannot live
+// here — hence the `UpdateProcurementPortalPreferenceStatusError` alias below. An operation that models no errors
+// generates an UNINHABITED enum here, which is correct and expected: there is nothing
+// to construct until the model says otherwise.
+#[smithy_macros::operation_error("com.amazonaws.invoicing#UpdateProcurementPortalPreferenceStatus")]
+#[derive(Debug)]
+pub enum UpdateProcurementPortalPreferenceStatusErrorModeled {
+    AccessDeniedException(AccessDeniedException),
+    ConflictException(ConflictException),
+    InternalServerException(InternalServerException),
+    ResourceNotFoundException(ResourceNotFoundException),
+    ServiceQuotaExceededException(ServiceQuotaExceededException),
+    ThrottlingException(ThrottlingException),
+    ValidationException(ValidationException),
+}
+
+/// This operation's error channel, as the generated `impl Operation` names it
+/// (`crate::ops::update_procurement_portal_preference_status::UpdateProcurementPortalPreferenceStatusError`). Wrapping the modeled enum is what
+/// lets a scaffolded operation answer 501 for one whose model declares no errors at all.
+pub type UpdateProcurementPortalPreferenceStatusError = crate::scaffolded::Scaffolded<UpdateProcurementPortalPreferenceStatusErrorModeled>;
+
+/// Lets `?` and `.into()` lift a modeled failure into the error channel, so an
+/// implemented handler writes `Err(SomeModeledError.into())` rather than naming the
+/// wrapper variant. See `crate::scaffolded` for how to drop the wrapper entirely once
+/// this operation is implemented.
+impl From<UpdateProcurementPortalPreferenceStatusErrorModeled> for UpdateProcurementPortalPreferenceStatusError {
+    fn from(modeled: UpdateProcurementPortalPreferenceStatusErrorModeled) -> Self {
+        crate::scaffolded::Scaffolded::Modeled(modeled)
+    }
+}
+
+/// The members of this input that state the e-invoice delivery plane's status update, as
+/// the model spells them (`smithy_query(query="operation",
+/// operation="UpdateProcurementPortalPreferenceStatus")`). Named here so a refusal reports
+/// the member a caller sent rather than this crate's snake-cased field.
+const EINVOICE_DELIVERY_MEMBERS: (&str, &str) = (
+    "EinvoiceDeliveryPreferenceStatus",
+    "EinvoiceDeliveryPreferenceStatusReason",
+);
+
+/// The same pair for the purchase-order-retrieval plane.
+const PURCHASE_ORDER_RETRIEVAL_MEMBERS: (&str, &str) = (
+    "PurchaseOrderRetrievalPreferenceStatus",
+    "PurchaseOrderRetrievalPreferenceStatusReason",
+);
+
+/// The configuration member that enables the e-invoice delivery plane, as the model spells
+/// it on the writes that state a preference's configuration
+/// (`smithy_query(query="operation", operation="PutProcurementPortalPreference")`). Named
+/// here so a refusal reports the member a caller sets to enable the plane whose status it
+/// asked to move.
+const EINVOICE_DELIVERY_ENABLED_MEMBER: &str = "EinvoiceDeliveryEnabled";
+
+/// The same member for the purchase-order-retrieval plane.
+const PURCHASE_ORDER_RETRIEVAL_ENABLED_MEMBER: &str = "PurchaseOrderRetrievalEnabled";
+
+/// The status update this request states for ONE plane: the status it moves to and the
+/// reason stated alongside it, or `None` for a plane the request says nothing about.
+///
+/// A reason without its status is refused: the reason member is "the reason for the …
+/// status update, providing context for the change", so there is no update for it to
+/// explain. The rule is stated once here and applied to both planes, rather than per
+/// plane.
+fn stated_status(
+    status: Option<String>,
+    reason: Option<String>,
+    members: (&str, &str),
+) -> Result<Option<(String, Option<String>)>, ValidationException> {
+    match status {
+        Some(status) => Ok(Some((status, reason))),
+        None if reason.is_some() => Err(reason_without_status(members)),
+        None => Ok(None),
+    }
+}
+
+/// The 400 a request is refused with when it states a plane's status REASON without that
+/// plane's status. Built from the request — it names the two members whose combination was
+/// rejected — and keyed the way this plane's bodies key their text
+/// ([`MessageKey::Capitalised`]).
+fn reason_without_status((status_member, reason_member): (&str, &str)) -> ValidationException {
+    ValidationException {
+        message: Some(format!(
+            "{reason_member} can only be provided together with {status_member}"
+        )),
+        // `invalidInput` is one of the model's `ValidationExceptionReason` values
+        // ([`crate::ops::types::VALIDATION_EXCEPTION_REASON_VALUES`]).
+        reason: Some("invalidInput".to_string()),
+        message_key: MessageKey::Capitalised,
+        ..Default::default()
+    }
+}
+
+/// The detail of this request a refusal of its status transition states back: the account
+/// the preference belongs to, the preference the request names, and the status members it
+/// stated — the request as the rule that refused it saw it.
+///
+/// Written as a JSON object in the model's member order, with each member spelled the way
+/// the service's own refusals spell it (the model's member name, lower-camel-cased), and
+/// each value written through `serde_json` so a caller-supplied reason carrying a quote or
+/// a backslash cannot break out of the object. The object is assembled by joining those
+/// serialised pairs rather than through a `serde_json::Map`, because that map orders its
+/// keys and the order here is the MODEL's member order. A member the request did not state
+/// is left out: the detail is what the request carried.
+fn stated_detail(
+    procurement_portal_preference_arn: &str,
+    einvoice: Option<&(String, Option<String>)>,
+    purchase_order: Option<&(String, Option<String>)>,
+) -> String {
+    let mut members: Vec<(&str, &str)> = vec![
+        // The account every resource of this emulator belongs to, which the preference
+        // itself reports as `AwsAccountId`.
+        ("awsAccountId", ::engine::emulator_account_id()),
+        (
+            "procurementPortalPreferenceArn",
+            procurement_portal_preference_arn,
+        ),
+    ];
+    for (stated, status_key, reason_key) in [
+        (
+            einvoice,
+            "einvoiceDeliveryPreferenceStatus",
+            "einvoiceDeliveryPreferenceStatusReason",
+        ),
+        (
+            purchase_order,
+            "purchaseOrderRetrievalPreferenceStatus",
+            "purchaseOrderRetrievalPreferenceStatusReason",
+        ),
+    ] {
+        if let Some((status, reason)) = stated {
+            members.push((status_key, status));
+            if let Some(reason) = reason {
+                members.push((reason_key, reason));
+            }
+        }
+    }
+    let body = members
+        .into_iter()
+        .map(|(key, value)| {
+            format!(
+                "{}:{}",
+                ::serde_json::Value::String(key.to_string()),
+                ::serde_json::Value::String(value.to_string())
+            )
+        })
+        .collect::<Vec<String>>()
+        .join(",");
+    format!("{{{body}}}")
+}
+
+/// The 400 a request is refused with when a status it states asks for a move the caller may
+/// not make: it states the DETAIL the request asked for ([`stated_detail`]) and every rule
+/// that detail violates ([`crate::state::caller_requested_transition_violations`]), joined
+/// in the order the rules are stated.
+///
+/// Recorded behaviour: the refusal reads as the detail the request carried followed by the
+/// rules it is invalid because of, and it is keyed the way this plane's bodies key their
+/// text ([`MessageKey::Capitalised`]). A caller-supplied status reason is part of that
+/// detail, so the sentence is kept inside the bound every message member of this model
+/// carries (`crate::service::validation::bounded_message`).
+fn invalid_status_transition(detail: &str, violations: &[String]) -> ValidationException {
+    ValidationException {
+        message: Some(crate::service::validation::bounded_message(format!(
+            "Given detail {detail} in request is invalid because [{}]",
+            violations.join(", ")
+        ))),
+        // `invalidInput` is one of the model's `ValidationExceptionReason` values
+        // ([`crate::ops::types::VALIDATION_EXCEPTION_REASON_VALUES`]): the status the
+        // request stated is not one this resource may be moved to from where it is.
+        reason: Some("invalidInput".to_string()),
+        message_key: MessageKey::Capitalised,
+        ..Default::default()
+    }
+}
+
+/// The 400 a request is refused with when it states no plane's status at all: this
+/// operation updates a status, and such a request names none to update.
+fn no_status_stated() -> ValidationException {
+    ValidationException {
+        message: Some(format!(
+            "At least one of {} or {} must be provided",
+            EINVOICE_DELIVERY_MEMBERS.0, PURCHASE_ORDER_RETRIEVAL_MEMBERS.0
+        )),
+        reason: Some("invalidInput".to_string()),
+        message_key: MessageKey::Capitalised,
+        ..Default::default()
+    }
+}
+
+/// The `UpdateProcurementPortalPreferenceStatus` operation.
+///
+/// Owns the shared engine (the constructor seam) and implements
+/// [`smithy_server_runtime::Operation`]. Generic over the engine type `Eng`, so this
+/// crate names no concrete engine type: a migrated service that needs state picks a
+/// concrete engine where it mounts the service, not here.
+pub struct UpdateProcurementPortalPreferenceStatus<Eng> {
+    engine: ::std::sync::Arc<Eng>,
+}
+
+impl<Eng> UpdateProcurementPortalPreferenceStatus<Eng> {
+    /// Construct the operation from the shared engine. INFALLIBLE — the engine is a
+    /// construction-time dependency, so engine access is guaranteed by the time any
+    /// request runs. Called by the generated `EmulatedService::new(engine)` constructor.
+    pub fn new(engine: ::std::sync::Arc<Eng>) -> Self {
+        Self { engine }
+    }
+}
+
+impl<Eng: ::std::marker::Send + ::std::marker::Sync + 'static> smithy_server_runtime::Operation
+    for UpdateProcurementPortalPreferenceStatus<Eng>
+{
+    type Input = UpdateProcurementPortalPreferenceStatusInput;
+    type Output = UpdateProcurementPortalPreferenceStatusOutput;
+    type Error = UpdateProcurementPortalPreferenceStatusError;
+
+    const NAME: &'static str = "UpdateProcurementPortalPreferenceStatus";
+    const INPUT_SCHEMA: &'static ::aws_smithy_schema::Schema = super::types::UPDATE_PROCUREMENT_PORTAL_PREFERENCE_STATUS_INPUT_SCHEMA;
+    const OUTPUT_SCHEMA: &'static ::aws_smithy_schema::Schema = super::types::UPDATE_PROCUREMENT_PORTAL_PREFERENCE_STATUS_OUTPUT_SCHEMA;
+    const SUCCESS_STATUS: u16 = 200u16;
+
+    async fn handle(
+        &self,
+        input: Self::Input,
+        ctx: &smithy_server_runtime::OperationContext<'_>,
+    ) -> Result<Self::Output, Self::Error> {
+        let _ = ctx;
+        let state = crate::state::service_state(&*self.engine).ok_or_else(|| {
+            UpdateProcurementPortalPreferenceStatusErrorModeled::InternalServerException(
+                crate::state::state_unavailable(),
+            )
+        })?;
+        let mut store = state.lock();
+        let client_token = input.client_token.as_deref();
+        // What makes this request the request it is, beside the preference its ARN
+        // names: the statuses and the reasons it states. A repeat of the `ClientToken`
+        // stating any other move is a DIFFERENT request, so the ledger must not answer
+        // it with this one's result and leave that move unapplied. One line per member
+        // the model gives this request (`smithy_query(query="operation",
+        // operation="UpdateProcurementPortalPreferenceStatus")`).
+        let request_digest = {
+            let mut parts: Vec<String> = Vec::new();
+            crate::state::push_optional_digest(
+                &mut parts,
+                input.einvoice_delivery_preference_status.as_deref(),
+            );
+            crate::state::push_optional_digest(
+                &mut parts,
+                input.einvoice_delivery_preference_status_reason.as_deref(),
+            );
+            crate::state::push_optional_digest(
+                &mut parts,
+                input.purchase_order_retrieval_preference_status.as_deref(),
+            );
+            crate::state::push_optional_digest(
+                &mut parts,
+                input
+                    .purchase_order_retrieval_preference_status_reason
+                    .as_deref(),
+            );
+            crate::state::idempotent_request_digest(&parts)
+        };
+
+        // The ARN has to name a preference this emulator holds: there is no status to move
+        // on one that does not exist. Checked BEFORE the replay, so a replay against a
+        // preference that is gone reports it gone rather than answering for it.
+        if !store
+            .procurement_portal_preferences
+            .contains_key(&input.procurement_portal_preference_arn)
+        {
+            return Err(
+                UpdateProcurementPortalPreferenceStatusErrorModeled::ResourceNotFoundException(
+                    crate::state::no_such_procurement_portal_preference(
+                        &input.procurement_portal_preference_arn,
+                    ),
+                )
+                .into(),
+            );
+        }
+
+        // What the request states, per plane, refused before anything is written.
+        let einvoice = stated_status(
+            input.einvoice_delivery_preference_status,
+            input.einvoice_delivery_preference_status_reason,
+            EINVOICE_DELIVERY_MEMBERS,
+        )
+        .map_err(UpdateProcurementPortalPreferenceStatusErrorModeled::ValidationException)?;
+        let purchase_order = stated_status(
+            input.purchase_order_retrieval_preference_status,
+            input.purchase_order_retrieval_preference_status_reason,
+            PURCHASE_ORDER_RETRIEVAL_MEMBERS,
+        )
+        .map_err(UpdateProcurementPortalPreferenceStatusErrorModeled::ValidationException)?;
+        if einvoice.is_none() && purchase_order.is_none() {
+            return Err(
+                UpdateProcurementPortalPreferenceStatusErrorModeled::ValidationException(
+                    no_status_stated(),
+                )
+                .into(),
+            );
+        }
+
+        // `@idempotent`: a replay (the same `ClientToken` against the same preference
+        // stating the same move) answers with the ARN the first call returned and applies
+        // the update once — this request states only the planes it moves, so re-applying
+        // it is not the same as applying it once, and the resource's `Version` counts the
+        // writes it took. A repeat of the token stating a DIFFERENT move is another
+        // request and is applied on its own.
+        if let Some(arn) = store.replayed_result(
+            Self::NAME,
+            &input.procurement_portal_preference_arn,
+            &request_digest,
+            client_token,
+        ) {
+            return Ok(UpdateProcurementPortalPreferenceStatusOutput {
+                procurement_portal_preference_arn: arn,
+            });
+        }
+
+        // The write is one scope, so the borrow of the stored preference ends before the
+        // replay record is written.
+        {
+            let stored = store
+                .procurement_portal_preferences
+                .get_mut(&input.procurement_portal_preference_arn)
+                .ok_or_else(|| {
+                    UpdateProcurementPortalPreferenceStatusErrorModeled::ResourceNotFoundException(
+                        crate::state::no_such_procurement_portal_preference(
+                            &input.procurement_portal_preference_arn,
+                        ),
+                    )
+                })?;
+
+            // Only a plane the stored configuration ENABLES has a status to move, the rule
+            // `crate::state::check_plane_enabled_for_status` holds. Both planes are
+            // checked before anything is written, so a request this refuses leaves the
+            // preference — its statuses, its `Version` and its `LastUpdateDate` — exactly
+            // as the last successful write left it.
+            for (stated, enabled, status_member, enabled_member) in [
+                (
+                    einvoice.is_some(),
+                    stored.preference.einvoice_delivery_enabled,
+                    EINVOICE_DELIVERY_MEMBERS.0,
+                    EINVOICE_DELIVERY_ENABLED_MEMBER,
+                ),
+                (
+                    purchase_order.is_some(),
+                    stored.preference.purchase_order_retrieval_enabled,
+                    PURCHASE_ORDER_RETRIEVAL_MEMBERS.0,
+                    PURCHASE_ORDER_RETRIEVAL_ENABLED_MEMBER,
+                ),
+            ] {
+                if stated {
+                    crate::state::check_plane_enabled_for_status(
+                        enabled,
+                        status_member,
+                        enabled_member,
+                    )
+                    .map_err(
+                        UpdateProcurementPortalPreferenceStatusErrorModeled::ValidationException,
+                    )?;
+                }
+            }
+
+            // Only a move a CALLER may ask for is applied: a status the service assigns
+            // itself, or a pair the lifecycle does not provide, is refused with the rules
+            // it violates, the rule `crate::state::caller_requested_transition_violations`
+            // holds. Both planes are consulted before anything is written and their
+            // violations are stated in one refusal, so a request this refuses leaves the
+            // preference — its statuses, its `Version` and its `LastUpdateDate` — exactly
+            // as the last successful write left it.
+            let mut violations: Vec<String> = Vec::new();
+            for (stated, held, status_member) in [
+                (
+                    einvoice.as_ref(),
+                    stored.preference.einvoice_delivery_preference_status.as_deref(),
+                    EINVOICE_DELIVERY_MEMBERS.0,
+                ),
+                (
+                    purchase_order.as_ref(),
+                    stored
+                        .preference
+                        .purchase_order_retrieval_preference_status
+                        .as_deref(),
+                    PURCHASE_ORDER_RETRIEVAL_MEMBERS.0,
+                ),
+            ] {
+                if let Some((requested, _)) = stated {
+                    violations.extend(crate::state::caller_requested_transition_violations(
+                        status_member,
+                        held,
+                        requested,
+                    ));
+                }
+            }
+            if !violations.is_empty() {
+                let detail = stated_detail(
+                    &input.procurement_portal_preference_arn,
+                    einvoice.as_ref(),
+                    purchase_order.as_ref(),
+                );
+                return Err(
+                    UpdateProcurementPortalPreferenceStatusErrorModeled::ValidationException(
+                        invalid_status_transition(&detail, &violations),
+                    )
+                    .into(),
+                );
+            }
+
+            let preference = &mut stored.preference;
+
+            // A plane the request states takes the stated status, and its reason becomes
+            // the context stated with that update — absent when the request gave none. A
+            // plane the request says nothing about is left exactly as it was.
+            if let Some((status, reason)) = einvoice {
+                preference.einvoice_delivery_preference_status = Some(status);
+                preference.einvoice_delivery_preference_status_reason = reason;
+            }
+            if let Some((status, reason)) = purchase_order {
+                preference.purchase_order_retrieval_preference_status = Some(status);
+                preference.purchase_order_retrieval_preference_status_reason = reason;
+            }
+
+            // Every write of this resource advances its `Version` and stamps
+            // `LastUpdateDate` with the instant it changed at, the one pair
+            // `crate::state::StoredProcurementPortalPreference::record_write` keeps;
+            // `CreateDate` is not touched.
+            stored.record_write(crate::state::now());
+        }
+
+        store.record_result(
+            Self::NAME,
+            &input.procurement_portal_preference_arn,
+            &request_digest,
+            client_token,
+            &input.procurement_portal_preference_arn,
+        );
+        Ok(UpdateProcurementPortalPreferenceStatusOutput {
+            procurement_portal_preference_arn: input.procurement_portal_preference_arn,
+        })
+    }
+}

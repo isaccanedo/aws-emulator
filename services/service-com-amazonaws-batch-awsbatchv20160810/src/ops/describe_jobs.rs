@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: CC0-1.0
+
+//! @op DescribeJobs
+//! Reports one `JobDetail` per KNOWN job id, built from the persisted record: the job's
+//! name, its queue's ARN, the ARN of the job definition revision it resolved to, its
+//! status and `statusReason`, `createdAt` and the execution instants it has reached in
+//! epoch milliseconds, the job
+//! `attempts` the scheduler recorded, its
+//! parameters, tags and the effective container the definition and the submit overrides
+//! added up to. An id nothing stored is omitted silently, as AWS Batch does, rather than
+//! failing the whole call. A request naming more ids than the member's documented
+//! maximum ("A list of up to 100 job IDs") is refused with the modelled `ClientException`
+//! before anything is read ([`crate::state::describe_jobs_bound_message`]).
+//!
+//! It is a REPORTING operation: it materialises only the job transitions the clock
+//! already owed (see [`crate::state`]), so repeated describes report a status that only
+//! moves forward with time and never because somebody looked. A transition it
+//! materialises is a job state change, so this call publishes the `Batch Job State
+//! Change` events those transitions owe to the default EventBridge bus
+//! (`state::publish_job_state_changes`); nothing is published for a job that did not
+//! move.
+//!
+//! `attempts` is "a list of job attempts that are associated with this job": one
+//! `AttemptDetail` per time the scheduler PLACED this job's container, read off the
+//! record the placement wrote ([`crate::state::JobAttempt`]), so the attempt reports the
+//! ARN of the task the job was placed as, the log stream that task's container writes to
+//! and the reason that attempt ended. The member is ALWAYS reported: a job no placement has
+//! started an attempt for has had none, and that is the EMPTY list — the evidence that
+//! nothing has run yet — never a missing member. An attempt whose container RAN reports the
+//! instant it started and the status it exited with: read off the Amazon ECS task the job runs
+//! as where the capacity takes one ([`crate::state::ecs_task`]), and off the program this
+//! service performed for it where it takes none ([`crate::state::container_run`]), beside the
+//! network interfaces that task is reached on. One whose container never ran — a fetch the
+//! registry refused, a program this emulator performs none of — reports neither, because the
+//! engine contract forbids inventing a result for work that did not happen.
+//!
+//! The same holds for every other collection of the document: `attempts`, `dependsOn`,
+//! `parameters` and `tags` are materialised, so a client that indexes a modelled collection
+//! of a described job never has to guard against a member that is not there — the same
+//! members the `Batch Job State Change` detail materialises, which AWS documents as the
+//! job's details "in the same form as the `DescribeJobs` API returns them".
+//!
+//! `JobDetail$startedAt` is "when the job transitioned from the `STARTING` state to the
+//! `RUNNING` state" and `stoppedAt` "when the job transitioned from the `RUNNING` state to a
+//! terminal state": each is the instant of ONE transition, read off the Amazon ECS task the
+//! job runs as or off the program this service performed for it. `startedAt` is modelled
+//! `@required` AND `@clientOptional` and `stoppedAt` plainly optional
+//! (`smithy_query(query="shape",shape="JobDetail")`), so neither has to be on the wire: a job
+//! the record holds no such transition for reports NEITHER — acceptance into the queue is then
+//! the only event that has happened, so `createdAt` is the only instant present — rather than
+//! an instant nothing ran at. The crate's integration tests pin both halves.
+//!
+//! This is the ONLY file to touch for this operation.
+//!
+//! ## Shape of an operation
+//!
+//! Each operation is a struct that owns the shared engine and implements
+//! [`smithy_server_runtime::Operation`]. The framework constructs one per service via
+//! `DescribeJobs::new(engine)` and drives it through the centralized request walk:
+//! deserialize → validate → `handle` → serialize. You write ONLY the `handle` body.
+//!
+//! ## Reaching this service's state
+//!
+//! The engine is held on `self` (constructor-injected), NOT passed per request — so
+//! engine access is guaranteed by the time any request runs. Reach the store through
+//! [`crate::state::service_state`] and read and write it through the guard it hands back:
+//!
+//! ```ignore
+//!     let state = crate::state::service_state(&*self.engine)
+//!         .ok_or(/* a modelled server error */)?;
+//!     state.lock().your_field = /* ... */;
+//! ```
+//!
+//! `ctx` ([`smithy_server_runtime::OperationContext`]) carries request metadata only —
+//! headers, URI, method, and anything middleware placed in `ctx.parts().extensions`.
+//! The engine is NOT reached through `ctx`.
+//!
+//! @generated by the emulator core scaffold op-stub generator.
+//! Shared types live in `super::types`; the error channel in `crate::scaffolded`.
+//!
+//! ---
+//!
+//! # Modeled contract for `DescribeJobs`
+//!
+//! What AWS documents for this operation, from this service's Smithy model. HTML is
+//! stripped and long entries are clipped at ` …`. For the FULL text of any one item,
+//! ask the model rather than reading the raw JSON:
+//!
+//! ```text
+//! smithy_query(query="doc",shape="<Shape>",member="<Member>",model_path="services/service-com-amazonaws-batch-awsbatchv20160810/smithy-model/com-amazonaws-batch-awsbatchv20160810.json")
+//! ```
+//!
+//! Describes a list of Batch jobs.
+//!
+//! ## Input
+//!
+//! * `jobs` (StringList) **required** — A list of up to 100 job IDs.
+//!
+//! ## Output
+//!
+//! * `jobs` (JobDetailList) — The list of jobs.
+//!
+//! ## Errors
+//!
+//! * `ClientException` (HTTP 400) — These errors are usually caused by a client action. One
+//!   example cause is using an action or resource on behalf of a user that doesn't have
+//!   permissions to use the action or resource. Another cause is specifying an identifier
+//!   that's not valid.
+//! * `ServerException` (HTTP 500) — These errors are usually caused by a server issue.
+
+#[allow(unused_imports)]
+use super::types::*;
+
+// `#[operation_error]` below expands to an invocation of the LOCAL declarative
+// `smithy!` macro, which this line is what emits into the module. Without it the
+// expansion fails with `cannot find macro 'smithy' in this scope` and the
+// `DescribeJobsError` enum is never produced.
+smithy_macros::smithy_model!("smithy-model/com-amazonaws-batch-awsbatchv20160810.json");
+
+// The operation's MODELED errors. `#[operation_error]` accepts only variants the
+// model declares for this operation, so the scaffold's `NotImplemented` cannot live
+// here — hence the `DescribeJobsError` alias below. An operation that models no errors
+// generates an UNINHABITED enum here, which is correct and expected: there is nothing
+// to construct until the model says otherwise.
+#[smithy_macros::operation_error("com.amazonaws.batch#DescribeJobs")]
+#[derive(Debug)]
+pub enum DescribeJobsErrorModeled {
+    ClientException(ClientException),
+    ServerException(ServerException),
+}
+
+/// This operation's error channel, as the generated `impl Operation` names it
+/// (`crate::ops::describe_jobs::DescribeJobsError`). Wrapping the modeled enum is what
+/// lets a scaffolded operation answer 501 for one whose model declares no errors at all.
+pub type DescribeJobsError = crate::scaffolded::Scaffolded<DescribeJobsErrorModeled>;
+
+/// Lets `?` and `.into()` lift a modeled failure into the error channel, so an
+/// implemented handler writes `Err(SomeModeledError.into())` rather than naming the
+/// wrapper variant. See `crate::scaffolded` for how to drop the wrapper entirely once
+/// this operation is implemented.
+impl From<DescribeJobsErrorModeled> for DescribeJobsError {
+    fn from(modeled: DescribeJobsErrorModeled) -> Self {
+        crate::scaffolded::Scaffolded::Modeled(modeled)
+    }
+}
+
+/// The `DescribeJobs` operation.
+///
+/// Owns the shared engine (the constructor seam) and implements
+/// [`smithy_server_runtime::Operation`]. Generic over the engine type `Eng`, so this
+/// crate names no concrete engine type: a migrated service that needs state picks a
+/// concrete engine where it mounts the service, not here.
+pub struct DescribeJobs<Eng> {
+    engine: ::std::sync::Arc<Eng>,
+}
+
+impl<Eng> DescribeJobs<Eng> {
+    /// Construct the operation from the shared engine. INFALLIBLE — the engine is a
+    /// construction-time dependency, so engine access is guaranteed by the time any
+    /// request runs. Called by the generated `EmulatedService::new(engine)` constructor.
+    pub fn new(engine: ::std::sync::Arc<Eng>) -> Self {
+        Self { engine }
+    }
+}
+
+impl<Eng: ::std::marker::Send + ::std::marker::Sync + 'static> smithy_server_runtime::Operation
+    for DescribeJobs<Eng>
+{
+    type Input = DescribeJobsInput;
+    type Output = DescribeJobsOutput;
+    type Error = DescribeJobsError;
+
+    const NAME: &'static str = "DescribeJobs";
+    const INPUT_SCHEMA: &'static ::aws_smithy_schema::Schema = super::types::DESCRIBE_JOBS_INPUT_SCHEMA;
+    const OUTPUT_SCHEMA: &'static ::aws_smithy_schema::Schema = super::types::DESCRIBE_JOBS_OUTPUT_SCHEMA;
+    const SUCCESS_STATUS: u16 = 200u16;
+
+    async fn handle(
+        &self,
+        input: Self::Input,
+        ctx: &smithy_server_runtime::OperationContext<'_>,
+    ) -> Result<Self::Output, Self::Error> {
+        use crate::state as batch;
+
+        let Some(state) = batch::service_state(&*self.engine) else {
+            return Err(
+                DescribeJobsErrorModeled::ServerException(batch::unreachable_state()).into(),
+            );
+        };
+        // `jobs` is "A list of up to 100 job IDs" (the member's own doc); the model types
+        // it as a plain `StringList`, so the bound is applied here. The detail is the one
+        // AWS is recorded to state, inside its frontend envelope.
+        if input.jobs.len() > batch::limits::MAX_DESCRIBE_JOBS {
+            return Err(DescribeJobsErrorModeled::ClientException(
+                batch::client_exception_enveloped(batch::describe_jobs_bound_message()),
+            )
+            .into());
+        }
+        let now = batch::now_millis();
+        // The store's lock lives in THIS block and no longer, so nothing holds it while
+        // the transitions it materialised are published (that call reaches another
+        // service in-process).
+        let details: Vec<JobDetail> = {
+            let mut state = state.lock();
+            state.materialize_due(now);
+
+            let mut seen = ::std::collections::HashSet::new();
+            input
+                .jobs
+                .iter()
+                .filter_map(|id| state.jobs.get(id))
+                .filter(|job| seen.insert(job.job_id.clone()))
+                .map(|job| JobDetail {
+                    job_arn: Some(job.job_arn.clone()),
+                    job_name: job.job_name.clone(),
+                    job_id: job.job_id.clone(),
+                    job_queue: job.job_queue_arn.clone(),
+                    status: job.status.clone(),
+                    share_identifier: job.share_identifier.clone(),
+                    scheduling_priority: job.scheduling_priority,
+                    // "A list of job attempts that are associated with this job"
+                    // (`JobDetail$attempts`): one entry per placement this job has had, and
+                    // ALWAYS present — a job no placement has started an attempt for has
+                    // had none, which is the EMPTY list, not a missing member. The empty
+                    // list is the evidence that nothing has run yet, and it is what the
+                    // `Batch Job State Change` event for such a job carries too.
+                    attempts: Some(job.attempts.iter().map(batch::JobAttempt::detail).collect()),
+                    status_reason: job.status_reason.clone(),
+                    created_at: Some(job.created_at),
+                    // "When the job transitioned from the `STARTING` state to the `RUNNING`
+                    // state" (`JobDetail$startedAt`): the instant the task this job runs as
+                    // started its container ([`crate::state::ecs_task`]), and nothing at all
+                    // for a job whose container has not started — the transition has not
+                    // happened, so the member is absent, as it is for `stoppedAt` below.
+                    started_at: job.started_at,
+                    retry_strategy: job.retry_strategy.clone(),
+                    stopped_at: job.stopped_at,
+                    // Materialised like the other collections of a described job — and like
+                    // the same two members of the `Batch Job State Change` detail, which
+                    // AWS documents as "the job's details, in the same form as the
+                    // `DescribeJobs` API returns them": the jobs this one depends on and
+                    // the parameters it was submitted with come back present and empty
+                    // where it has none.
+                    depends_on: Some(job.depends_on.clone().unwrap_or_default()),
+                    job_definition: job.job_definition_arn.clone(),
+                    parameters: Some(job.parameters.clone().unwrap_or_default()),
+                    // The effective container is reported as the record holds it, with the
+                    // collections a read materialises present and empty
+                    // ([`crate::state::described_container`]): the same document the job state
+                    // change event renders from that record, so the two projections of one
+                    // container cannot disagree.
+                    container: job.container.as_ref().map(batch::described_container),
+                    node_details: None,
+                    node_properties: job.node_properties.clone(),
+                    // "The array properties of the job, if it's an array job"
+                    // (`JobDetail$arrayProperties`): the `size` and the summary its
+                    // children add up to for a PARENT, the `index` for a CHILD, and the
+                    // member absent for every job that is neither.
+                    array_properties: array_properties(&state, job),
+                    timeout: job.timeout.clone(),
+                    tags: batch::materialized_tags(&job.tags),
+                    propagate_tags: job.propagate_tags,
+                    platform_capabilities: job.platform_capabilities.clone(),
+                    eks_properties: None,
+                    // "A list of job attempts that are associated with this job"
+                    // (`JobDetail$eksAttempts`): the attempts of a job running as a POD of an
+                    // Amazon EKS cluster, of which a container job has none — materialised
+                    // like every other collection of a described job, so a client that
+                    // iterates it reads "nothing has run as a pod" rather than failing on a
+                    // member that is not there.
+                    eks_attempts: Some(Vec::new()),
+                    ecs_properties: None,
+                    is_cancelled: Some(job.is_cancelled),
+                    is_terminated: Some(job.is_terminated),
+                    consumable_resource_properties: job.consumable_resource_properties.clone(),
+                })
+                .collect()
+        };
+        batch::publish_job_state_changes(ctx, &*self.engine, &batch::request_region(ctx)).await;
+
+        Ok(DescribeJobsOutput {
+            jobs: Some(details),
+        })
+    }
+}
+
+/// `JobDetail$arrayProperties` for one stored job: "The array properties of the job, if
+/// it's an array job."
+///
+/// A PARENT reports the `size` its submit named and the `statusSummary` its children add
+/// up to ("A summary of the number of array job children in each available job status.
+/// This parameter is returned for parent array jobs"), with the instant one of them last
+/// moved; a CHILD reports its own `index` ("This parameter is returned for array job
+/// children"); every other job reports no array properties at all. Each member is read off
+/// the stored records, so none of them can disagree with the jobs it describes.
+fn array_properties(
+    state: &crate::state::ComAmazonawsBatchAwsbatchv20160810State,
+    job: &crate::state::Job,
+) -> Option<ArrayPropertiesDetail> {
+    if let Some((status_summary, last_updated_at)) = state.array_status_summary(&job.job_id) {
+        return Some(ArrayPropertiesDetail {
+            status_summary: Some(status_summary),
+            status_summary_last_updated_at: Some(last_updated_at),
+            size: job.array_size,
+            index: None,
+        });
+    }
+    job.array_index.map(|index| ArrayPropertiesDetail {
+        status_summary: None,
+        status_summary_last_updated_at: None,
+        size: None,
+        index: Some(index),
+    })
+}

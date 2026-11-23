@@ -1,0 +1,101 @@
+[package]
+name = "service-com-amazonaws-bedrockagentcorecontrol-amazonbedrockagentcorecontrol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+# The shared request-claim rule for a SigV4 signing name several services share.
+service-common = { path = "../common" }
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+# Generated crates use tokio only for `#[tokio::main]` / `#[tokio::test]`; the
+# agent-runtime tests also wait out the clock-owed status transition.
+tokio = { workspace = true, features = ["time"] }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Resolves the principal a request speaks for — the identity its access key id
+# resolves to, as `sts:GetCallerIdentity` answers it — for the authorization decision
+# in src/service/authorization.rs.
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+# The account's IAM records: which user holds a long-term access key, and the
+# identity-based policy documents and permissions boundary in force on a principal —
+# what that authorization decision is taken from.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+# The account's Kinesis data streams: whether the stream a memory's
+# `streamDeliveryResources` names is one this account holds — resolved in-process out of
+# that service's own store on the shared engine (src/state/memory_stream_delivery.rs).
+service-com-amazonaws-kinesis-kinesis-20131202 = { workspace = true }
+# Hashes the id-minting seed into an `agentRuntimeId` suffix (src/state.rs).
+sha2 = { workspace = true }
+# Resolves a gateway target's Lambda function against the emulator's own Lambda,
+# through the in-process callback (src/state.rs).
+aws-sdk-lambda = { version = "1", default-features = false }
+# Resolves an agent runtime's code artifact against the emulator's own object
+# storage, through the in-process callback (src/state.rs).
+aws-sdk-s3 = { version = "1", default-features = false }
+# Resolves the subnets and security groups a caller-supplied VPC configuration
+# names against the emulator's own EC2, through the in-process callback
+# (src/state/ec2_vpc_placement.rs).
+aws-sdk-ec2 = { version = "1", default-features = false }
+# Creates the log group this service vends for an agent runtime in the emulator's
+# own CloudWatch Logs, through the in-process callback
+# (src/state/runtime_logs.rs).
+aws-sdk-cloudwatchlogs = { version = "1", default-features = false }
+# Stores a managed API key credential provider's key in — and resolves an external
+# one's, and a payment credential provider's, secret against — the emulator's own
+# Secrets Manager, through the in-process callback
+# (src/state/api_key_credential_providers.rs,
+# src/state/payment_credential_providers.rs).
+aws-sdk-secretsmanager = { version = "1", default-features = false }
+# Encodes the opaque `nextToken` ListAgentRuntimes pages with.
+hex = { workspace = true }
+# Escapes the stored strings written into the consent portal page this service serves
+# at the address a portal publishes (src/state/consent_portals.rs).
+html-escape = "0.2"
+# Decodes a payment vendor's base64-encoded secret, to check it is a key in the
+# format that vendor issues (src/state/payment_credential_providers.rs).
+base64 = "0.22"
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# Declares one `mod` per `tests/all/<name>.rs`, so a suite file is the only thing a
+# new test adds.
+automod = { workspace = true }
+# Mounted beside this service in the code-artifact suite, so the object a create
+# resolves is one the emulator's object storage really holds.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+# Mounted beside this service in the vended-log-group suite, so the group a create
+# provisions is one the emulator's CloudWatch Logs really holds.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+# Mounted beside this service in the API-key-credential-provider suite, so the secret
+# a create stores the key in is one the emulator's Secrets Manager really holds, and in
+# the external-payment-secret suite, so the secret a payment credential provider
+# references is one it really holds, sealed under a real KMS key.
+service-com-amazonaws-secretsmanager-secretsmanager = { workspace = true }
+service-com-amazonaws-kms-trentservice = { workspace = true }
+# Mounted beside this service in the VPC-placement suite, so the subnets and security
+# groups a create resolves are ones the emulator's own EC2 really holds.
+service-com-amazonaws-ec2-amazonec2 = { workspace = true }
+# Generates the credential-provider names the API-key-credential-provider deletion
+# suite drives its idempotence property over, from a seed it reports.
+rand = "0.9"
+# Percent-encodes the ARN a tag suite carries in the `@httpLabel` of `/tags/{resourceArn}`
+# and the keys it carries on `UntagResource`'s query string.
+percent-encoding = "2"
+
+[lints]
+workspace = true

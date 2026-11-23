@@ -1,0 +1,41 @@
+[package]
+name = "service-com-amazonaws-omics-omics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# `date_time_json`: the restJson1 codec that carries a `@timestampFormat("date-time")`
+# timestamp as an RFC 3339 string, which every timestamp member of this model declares.
+service-common = { path = "../common" }
+# SHA-256 over a workflow definition, and the entropy behind each resource's UUID.
+sha2 = { workspace = true }
+# Hex for the `WorkflowDigest`, the UUID groups and the opaque page tokens.
+hex = { workspace = true }
+
+[dev-dependencies]
+# Percent-encoding for the `@httpLabel` and `@httpQuery` values this crate's tagging
+# suite puts in a request path, so no test hand-rolls RFC 3986 escaping.
+percent-encoding = "2.3"
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[lints]
+workspace = true

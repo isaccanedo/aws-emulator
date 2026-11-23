@@ -1,0 +1,87 @@
+[package]
+name = "service-com-amazonaws-s3control-awss3controlservicev20180820"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+# `service-common` carries the workspace's ONE caller-supplied-ARN parse, which the
+# generic resource tagging operations read a `ResourceArn` through.
+service-common = { path = "../common" }
+# A BUCKET's tag set is the one Amazon S3's own `GetBucketTagging` /
+# `PutBucketTagging` read and write, so the generic tagging operations reach it in
+# THAT service's bucket store (`state::change_bucket_tags`) instead of holding a
+# second copy here.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+# IAM holds the account's roles, and an S3 Batch Operations job's tasks are
+# carried out AS the job's `RoleArn` — so the job's run reads that role's trust
+# document out of IAM's OWN state in the same shared engine
+# (`state::batch_job_role`), the way every service with those records at hand
+# reads them, rather than keeping a second copy of a role here.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+# WHO a signed request speaks for: STS's own resolution of an access key id to the
+# session or the IAM user it was minted for, which is what decides whether a grant
+# of the account's S3 Access Grants instance grants THE CALLER
+# (`ops::list_caller_access_grants`).
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Access point aliases are derived from the access point's identity with a
+# SHA-256 digest, rendered as hex; `hex` also encodes the ListAccessPoints page
+# token.
+sha2 = { workspace = true }
+hex = { workspace = true }
+# `aws-sdk-s3`: an S3 Batch Operations job's tasks ARE Amazon S3 requests — the
+# manifest it runs over is read with `GetObject`, a generated manifest is
+# selected with `ListObjectsV2`, and the job's copies, taggings, generated
+# manifest and completion report are written with `CopyObject`,
+# `PutObjectTagging`, `DeleteObjectTagging` and `PutObject` — each driven over
+# the in-process callback (`OperationContext::callback`). Only the generated
+# client is needed; the emulator supplies the transport.
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# `aws-sdk-lambda`: a task of an S3 Batch Operations `LambdaInvoke` job IS one
+# synchronous `Invoke` of the function the job names, made over the same
+# in-process callback as its Amazon S3 tasks, and the `resultCode` the function
+# answers is what the job's `ProgressSummary` accounts that task by. Only the
+# generated client is needed; the emulator supplies the transport.
+aws-sdk-lambda = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# Reads and writes the CSV a batch job's manifest and its completion report are
+# written in, as CSV defines quoting, embedded separators and embedded
+# newlines — a manifest is caller-supplied input.
+csv = "1.3"
+# RFC 3986 percent-encoding for the `x-amz-copy-source` of a copy task, whose
+# value "must be URL-encoded".
+percent-encoding = "2"
+# An order-preserving map: a map member of a response body is written entry by
+# entry in the order the map holds, so the maps this service reports are held in
+# one that keeps the order they were populated in rather than a hashed one.
+indexmap = "2.14"
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# `tests/all/main.rs` declares one module per suite beside it, so a new suite is
+# a new file and nothing else.
+automod = { workspace = true }
+# IAM is mounted beside Amazon S3 and S3 Control on one engine in the batch-job
+# role suite, and the roles that suite names are created through IAM's own
+# operations, over this client.
+aws-sdk-iam = { version = "1", default-features = false }
+
+[lints]
+workspace = true

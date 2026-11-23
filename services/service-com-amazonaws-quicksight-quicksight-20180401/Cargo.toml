@@ -1,0 +1,48 @@
+[package]
+name = "service-com-amazonaws-quicksight-quicksight-20180401"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+# `email_address`: the tree's one reading of a caller-supplied email address, which
+# `RegisterUser` reads `Email` against; `arn`: its one reading of an ARN, which names the
+# IAM principal a federated user is registered for.
+service-common = { path = "../common" }
+# The account's Athena workgroups, read out of Athena's own store: an `ATHENA` data
+# source connects through the workgroup its `DataSourceParameters` name, so the
+# connection test a create or update settles on resolves that workgroup against the
+# service that owns it rather than reporting every data source as connected.
+service-com-amazonaws-athena-amazonathena = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Encodes the opaque `NextToken` a list operation hands back, and decodes it again.
+hex = { workspace = true }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+sha2 = { workspace = true }
+hex = { workspace = true }
+# Percent-encodes a group name into the URI path label a group read addresses.
+percent-encoding = "2.3"
+# Generates the seeded addresses a property-based refusal case is driven with.
+rand = "0.9"
+
+[lints]
+workspace = true

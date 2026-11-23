@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: CC0-1.0
+
+//! @op GetIdentitySource
+//!
+//! Reports the identity source the request's `IdentitySourceArn` names, every member read
+//! off the record [`crate::state`] holds — the same record `ListIdentitySources` reports,
+//! so the two reads cannot disagree about one source. A READ: the only state it settles is
+//! what the CLOCK already owed every reader
+//! ([`crate::state::ComAmazonawsMpaAwsfluffycoreserviceState::materialize_due`]: a source's
+//! activation and the removal a started deletion owes), so calling it changes nothing a
+//! later caller sees.
+//!
+//! The ARN is resolved in the namespace an identity source lives in, and the answer is
+//! decided in this order ([`crate::state::screen_identity_source_arn`] is where that order
+//! lives, so both operations addressed by an identity source's ARN apply one):
+//!
+//! * A value that is not an ARN of this service's identity-source kind
+//!   ([`crate::state::is_identity_source_arn`]) names no resource whose owner could be
+//!   read out of it — another service's namespace, another resource kind of this service,
+//!   or no well-formed ARN of this service at all — so it is refused with the sentence
+//!   that NAMES the member it rejected ([`crate::state::invalid_identity_source_arn`]):
+//!   `ValidationException` (400), decided before the account boundary and before anything
+//!   is looked up. The member carries no ARN `@pattern` of its own here
+//!   (`length(max: 1000)` only), so this handler is where that class is refused; on the
+//!   ARN-addressed reads whose member DOES carry one (`GetApprovalTeam$Arn`,
+//!   `GetPolicyVersion$PolicyVersionArn`) the framework's boundary refuses it and
+//!   [`crate::service`] words it, so this service answers one ARN that names no resource
+//!   of the kind asked for one way.
+//! * An ARN outside the caller's own account is refused with `AccessDeniedException` (403)
+//!   BEFORE the source is resolved ([`crate::state::authorize_resource_arn`]), the same
+//!   boundary every ARN-addressed operation of this service applies, so the answer to a
+//!   foreign ARN never depends on what is stored under it — nor on anything about the
+//!   resource that ARN names, which is why the boundary is decided before the id screen
+//!   below: the account is read off the ARN, while whether an id is one THIS service
+//!   minted is a question about the caller's own account.
+//! * An identity-source ARN of the caller's own account whose resource id is not one this
+//!   service could have minted ([`crate::state::is_identity_source_id`]) addresses no
+//!   identity source either, so it earns that same `ValidationException` (400) rather
+//!   than being looked up.
+//! * An identity-source ARN this store holds no record for is
+//!   `ResourceNotFoundException` (404) with the one sentence this service answers every
+//!   resource lookup that resolves to nothing with
+//!   ([`crate::state::resource_not_found`]).
+//!
+//! The management-account gate [`crate::service`] puts in front of the creates does not
+//! apply: this request identifies its resource BY ARN, so its authorization decision reads
+//! a value out of the request — it is the cross-account check above.
+//!
+//! `DeleteIdentitySource` reads the same member and screens it with the same grammar in
+//! the same order ([`crate::state::screen_identity_source_arn`]): the member ADDRESSES an
+//! identity source on both operations, so a value that addresses none is the malformed-ARN
+//! class on both and a foreign-account ARN is the authorization class on both. The two
+//! part only AFTER the address is resolved: this read answers
+//! `ResourceNotFoundException` for an identity-source ARN this store holds nothing under,
+//! while the delete is `@idempotent`, declares no such error and answers that same ARN a
+//! success that writes nothing.
+//!
+//! ## Shape of an operation
+//!
+//! Each operation is a struct that owns the shared engine and implements
+//! [`smithy_server_runtime::Operation`]. The framework constructs one per service via
+//! `GetIdentitySource::new(engine)` and drives it through the centralized request walk:
+//! deserialize → validate → `handle` → serialize. You write ONLY the `handle` body.
+//!
+//! ## Reaching this service's state
+//!
+//! The engine is held on `self` (constructor-injected), NOT passed per request — so
+//! engine access is guaranteed by the time any request runs. Reach the store through
+//! [`crate::state::service_state`] and read and write it through the guard it hands back:
+//!
+//! ```ignore
+//!     let state = crate::state::service_state(&*self.engine)
+//!         .ok_or(/* a modelled server error */)?;
+//!     state.lock().your_field = /* ... */;
+//! ```
+//!
+//! `ctx` ([`smithy_server_runtime::OperationContext`]) carries request metadata only —
+//! headers, URI, method, and anything middleware placed in `ctx.parts().extensions`.
+//! The engine is NOT reached through `ctx`.
+//!
+//! @generated by the emulator core scaffold op-stub generator.
+//! Shared types live in `super::types`; the error channel in `crate::scaffolded`.
+//!
+//! ---
+//!
+//! # Modeled contract for `GetIdentitySource`
+//!
+//! What AWS documents for this operation, from this service's Smithy model. HTML is
+//! stripped and long entries are clipped at ` …`. For the FULL text of any one item,
+//! ask the model rather than reading the raw JSON:
+//!
+//! ```text
+//! smithy_query(query="doc",shape="<Shape>",member="<Member>",model_path="services/service-com-amazonaws-mpa-awsfluffycoreservice/smithy-model/com-amazonaws-mpa-awsfluffycoreservice.json")
+//! ```
+//!
+//! Returns details for an identity source. For more information, see Identity Source in the
+//! Multi-party approval User Guide.
+//!
+//! ## Input
+//!
+//! * `IdentitySourceArn` (String, len ..1000) **required** — Amazon Resource Name (ARN) for
+//!   the identity source.
+//!
+//! ## Output
+//!
+//! * `CreationTime` (IsoTimestamp) — Timestamp when the identity source was created.
+//! * `IdentitySourceArn` (String, len ..1000) — Amazon Resource Name (ARN) for the identity
+//!   source.
+//! * `IdentitySourceParameters` (IdentitySourceParametersForGet) — A IdentitySourceParameters
+//!   object. Contains details for the resource that provides identities to the identity
+//!   source. For example, an IAM Identity Center instance.
+//! * `IdentitySourceType` (IdentitySourceType, one of: IAM_IDENTITY_CENTER) — The type of
+//!   resource that provided identities to the identity source. For example, an IAM Identity
+//!   Center instance.
+//! * `Status` (IdentitySourceStatus, one of: ACTIVE | CREATING | DELETING | ERROR) — Status
+//!   for the identity source. For example, if the identity source is ACTIVE.
+//! * `StatusCode` (IdentitySourceStatusCode, one of: ACCESS_DENIED | DELETION_FAILED |
+//!   IDC_INSTANCE_NOT_FOUND | IDC_INSTANCE_NOT_VALID) — Status code of the identity source.
+//! * `StatusMessage` (String, len ..1000) — Message describing the status for the identity
+//!   source.
+//!
+//! ## Errors
+//!
+//! * `AccessDeniedException` (HTTP 403) — You do not have sufficient access to perform this
+//!   action. Check your permissions, and try again.
+//! * `InternalServerException` (HTTP 500) — The service encountered an internal error. Try
+//!   your request again. If the problem persists, contact Amazon Web Services Support.
+//! * `ResourceNotFoundException` (HTTP 404) — The specified resource doesn't exist. Check the
+//!   resource ID, and try again.
+//! * `ThrottlingException` (HTTP 429) — The request was denied due to request throttling.
+//! * `ValidationException` (HTTP 400) — The input fails to satisfy the constraints specified
+//!   by an Amazon Web Services service.
+
+#[allow(unused_imports)]
+use super::types::*;
+
+// `#[operation_error]` below expands to an invocation of the LOCAL declarative
+// `smithy!` macro, which this line is what emits into the module. Without it the
+// expansion fails with `cannot find macro 'smithy' in this scope` and the
+// `GetIdentitySourceError` enum is never produced.
+smithy_macros::smithy_model!("smithy-model/com-amazonaws-mpa-awsfluffycoreservice.json");
+
+// The operation's MODELED errors. `#[operation_error]` accepts only variants the
+// model declares for this operation, so the scaffold's `NotImplemented` cannot live
+// here — hence the `GetIdentitySourceError` alias below. An operation that models no errors
+// generates an UNINHABITED enum here, which is correct and expected: there is nothing
+// to construct until the model says otherwise.
+#[smithy_macros::operation_error("com.amazonaws.mpa#GetIdentitySource")]
+#[derive(Debug)]
+pub enum GetIdentitySourceErrorModeled {
+    AccessDeniedException(AccessDeniedException),
+    InternalServerException(InternalServerException),
+    ResourceNotFoundException(ResourceNotFoundException),
+    ThrottlingException(ThrottlingException),
+    ValidationException(ValidationException),
+}
+
+/// This operation's error channel, as the generated `impl Operation` names it
+/// (`crate::ops::get_identity_source::GetIdentitySourceError`). Wrapping the modeled enum is what
+/// lets a scaffolded operation answer 501 for one whose model declares no errors at all.
+pub type GetIdentitySourceError = crate::scaffolded::Scaffolded<GetIdentitySourceErrorModeled>;
+
+/// Lets `?` and `.into()` lift a modeled failure into the error channel, so an
+/// implemented handler writes `Err(SomeModeledError.into())` rather than naming the
+/// wrapper variant. See `crate::scaffolded` for how to drop the wrapper entirely once
+/// this operation is implemented.
+impl From<GetIdentitySourceErrorModeled> for GetIdentitySourceError {
+    fn from(modeled: GetIdentitySourceErrorModeled) -> Self {
+        crate::scaffolded::Scaffolded::Modeled(modeled)
+    }
+}
+
+/// The `GetIdentitySource` operation.
+///
+/// Owns the shared engine (the constructor seam) and implements
+/// [`smithy_server_runtime::Operation`]. Generic over the engine type `Eng`, so this
+/// crate names no concrete engine type: a migrated service that needs state picks a
+/// concrete engine where it mounts the service, not here.
+pub struct GetIdentitySource<Eng> {
+    engine: ::std::sync::Arc<Eng>,
+}
+
+impl<Eng> GetIdentitySource<Eng> {
+    /// Construct the operation from the shared engine. INFALLIBLE — the engine is a
+    /// construction-time dependency, so engine access is guaranteed by the time any
+    /// request runs. Called by the generated `EmulatedService::new(engine)` constructor.
+    pub fn new(engine: ::std::sync::Arc<Eng>) -> Self {
+        Self { engine }
+    }
+}
+
+impl<Eng: ::std::marker::Send + ::std::marker::Sync + 'static> smithy_server_runtime::Operation
+    for GetIdentitySource<Eng>
+{
+    type Input = GetIdentitySourceInput;
+    type Output = GetIdentitySourceOutput;
+    type Error = GetIdentitySourceError;
+
+    const NAME: &'static str = "GetIdentitySource";
+    const INPUT_SCHEMA: &'static ::aws_smithy_schema::Schema = super::types::GET_IDENTITY_SOURCE_INPUT_SCHEMA;
+    const OUTPUT_SCHEMA: &'static ::aws_smithy_schema::Schema = super::types::GET_IDENTITY_SOURCE_OUTPUT_SCHEMA;
+    const SUCCESS_STATUS: u16 = 200u16;
+
+    async fn handle(
+        &self,
+        input: Self::Input,
+        ctx: &smithy_server_runtime::OperationContext<'_>,
+    ) -> Result<Self::Output, Self::Error> {
+        // Nothing in this answer depends on the request's metadata: the ARN asked for
+        // carries the region and the account of the source it names.
+        let _ = ctx;
+
+        // Both classes an `IdentitySourceArn` can be refused for, in the ONE order this
+        // service decides them (`crate::state::screen_identity_source_arn`): the ARN
+        // grammar first (400, the sentence that names the member), then the account
+        // boundary (403), and only then whether the resource id is one this service could
+        // have minted (400). `IdentitySourceArn` carries no ARN `@pattern` here, so the
+        // malformed-ARN class is this handler's rather than the framework boundary's; the
+        // account the ARN names is read off the ARN itself, so an identity source in
+        // another account is an authorization answer and never a report that the request
+        // was malformed.
+        crate::state::screen_identity_source_arn(Self::NAME, &input.identity_source_arn).map_err(
+            |refusal| match refusal {
+                crate::state::IdentitySourceArnRefusal::Invalid(exception) => {
+                    GetIdentitySourceErrorModeled::ValidationException(exception)
+                }
+                crate::state::IdentitySourceArnRefusal::Denied(exception) => {
+                    GetIdentitySourceErrorModeled::AccessDeniedException(exception)
+                }
+            },
+        )?;
+
+        let store = crate::state::service_state(&*self.engine).ok_or_else(|| {
+            GetIdentitySourceError::Modeled(
+                GetIdentitySourceErrorModeled::InternalServerException(
+                    InternalServerException {
+                        message: "the identity-source store is unavailable".to_string(),
+                    },
+                ),
+            )
+        })?;
+        let mut state = store.lock();
+        // Only what the clock already owed every reader: the activation of a source that
+        // has come due, and the removal of one whose started deletion has. This read
+        // starts neither.
+        state.materialize_due(::std::time::SystemTime::now());
+
+        let Some(source) = state.identity_source(&input.identity_source_arn) else {
+            // The one message this service answers every resource lookup that resolves
+            // to nothing with: a service constant that names neither the operation nor
+            // the ARN asked for (`crate::state::resource_not_found`).
+            return Err(GetIdentitySourceErrorModeled::ResourceNotFoundException(
+                crate::state::resource_not_found(),
+            )
+            .into());
+        };
+        Ok(detail(source))
+    }
+}
+
+/// The `GetIdentitySource` response for a stored identity source, every member read off
+/// the record.
+fn detail(source: &crate::state::IdentitySource) -> GetIdentitySourceOutput {
+    // The reported parameters are the ones the source's TYPE names, so the union member
+    // can never disagree with the `IdentitySourceType` reported beside it.
+    let parameters = match source.source_type {
+        crate::state::IdentitySourceType::IamIdentityCenter => {
+            IdentitySourceParametersForGet::IamIdentityCenter(IamIdentityCenterForGet {
+                instance_arn: Some(source.instance_arn.clone()),
+                // The approval portal recorded on the source when its association with
+                // the IAM Identity Center instance was established
+                // (`crate::state::IdentitySource::activate`) — never recomputed here, so
+                // this read and `ListIdentitySources` report one portal per source, and
+                // none while the source is still `CREATING`.
+                approval_portal_url: source.approval_portal_url.clone(),
+                region: Some(source.instance_region.clone()),
+            })
+        }
+    };
+    GetIdentitySourceOutput {
+        identity_source_type: Some(source.source_type.as_wire().to_string()),
+        identity_source_parameters: Some(parameters),
+        identity_source_arn: Some(source.arn.clone()),
+        creation_time: Some(::aws_smithy_types::DateTime::from(source.creation_time)),
+        status: Some(source.status.as_wire().to_string()),
+        // Every `IdentitySourceStatusCode` the model declares is a FAILURE reason
+        // (`ACCESS_DENIED`, `DELETION_FAILED`, `IDC_INSTANCE_NOT_FOUND`,
+        // `IDC_INSTANCE_NOT_VALID`) and `StatusMessage` explains one, so a source in a
+        // status this service reaches on its own (`CREATING`, `ACTIVE`, `DELETING`)
+        // carries neither — the same rendering `ListIdentitySources` reports.
+        status_code: None,
+        status_message: None,
+    }
+}

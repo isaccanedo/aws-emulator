@@ -1,0 +1,85 @@
+[package]
+name = "service-com-amazonaws-mwaa-amazonmwaa"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Content-derived identifiers: the vpce-svc id of each VPC endpoint service name is a
+# digest of the environment's own ARN, and the default maintenance window a digest of its
+# name, so both are stable across reads and differ between environments.
+sha2 = { workspace = true }
+# Opaque pagination cursors: hex-encode the internal list cursor so `NextToken` is a
+# single-token string a client only ever echoes back. Also the hex of the CLI token digests
+# an environment remembers (`state::airflow_cli`).
+hex = { workspace = true }
+# The Apache Airflow CLI endpoint reports a command's `stdout` and `stderr` base64-encoded,
+# which is the encoding that document carries output of any encoding in unchanged.
+base64 = "0.22"
+# The command line a client posts to that endpoint is split the way a shell splits one, so a
+# quoted argument travels as one argument rather than as its words.
+shlex = "2"
+# `arn` (the tree's one ARN parse, which reads the NAME out of the calling identity's ARN)
+# and `request_access_key_id` (the key id a request presents, wherever SigV4 put it).
+service-common = { path = "../common" }
+# The STS store resolves which IAM identity a request's credential speaks for — the
+# identity `CreateWebLoginToken` reports — so this service reads the state of the service
+# that minted that credential rather than keeping a second copy of the fact.
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+# The CloudWatch store `PublishMetrics` publishes the environment health metrics it accepts
+# to (the `AWS/MWAA` namespace, `state::metrics`): the operation documents Amazon CloudWatch
+# as their destination, and CloudWatch refuses a `PutMetricData` into a reserved `AWS/`
+# namespace, so this writes the very store `ListMetrics`/`GetMetricStatistics` read.
+service-com-amazonaws-cloudwatch-graniteserviceversion20100801 = { workspace = true }
+# The CloudWatch Logs store the log group of each ENABLED Apache Airflow log type is created
+# in (`state::log_groups`): MWAA publishes a log type's logs to the group it creates for that
+# type and reports that group's ARN, so the group has to exist in the very store CloudWatch
+# Logs' own `DescribeLogGroups` / `GetLogEvents` read.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+# The Amazon EC2 read that resolves the security groups an environment's configuration names
+# (`state::configuration_dependencies`): security groups are EC2's records, so the
+# `DescribeSecurityGroups` this client generates is what says whether the account has them,
+# asked over the in-process callback. Only the generated client is needed — the emulator
+# supplies the transport.
+aws-sdk-ec2 = { version = "1", default-features = false }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# One integration-test target rooted at `tests/all/main.rs`: `automod` declares one module
+# per `tests/all/<name>.rs`, so a new suite needs no declaration of its own.
+automod = { workspace = true }
+# The identity suite makes the callers it signs as through IAM's and STS's OWN operations
+# (a user and its access key, a role and a session of it), so the identities asserted on
+# are the ones those services minted.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+# The published metrics are asserted where a client reads them, so CloudWatch is mounted
+# beside this service on one engine and asked through its own `ListMetrics` and
+# `GetMetricStatistics`.
+service-com-amazonaws-cloudwatch-graniteserviceversion20100801 = { workspace = true }
+# The DAG source bucket and the security groups an environment's configuration names are REAL
+# records of those services, so the suite about resolving them mounts Amazon S3 and Amazon EC2
+# beside this service on the same engine and creates them through their own operations.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+service-com-amazonaws-ec2-amazonec2 = { workspace = true }
+
+[lints]
+workspace = true

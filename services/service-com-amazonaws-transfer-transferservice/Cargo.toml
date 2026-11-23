@@ -1,0 +1,120 @@
+[package]
+name = "service-com-amazonaws-transfer-transferservice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Codec for the opaque `NextToken` the List* operations hand out (see `src/state.rs`).
+hex = { workspace = true }
+# OpenSSH key formats: generates a server's host key and computes the Base64 SHA256
+# fingerprint `DescribedServer.HostKeyFingerprint` reports (see `src/state.rs`). The
+# `ecdsa` feature is what lets it read the ECDSA keys `ImportHostKey` documents.
+ssh-key = { version = "0.6", default-features = false, features = ["alloc", "ecdsa", "ed25519", "getrandom"] }
+# Reads the SEC1 DER of an EC private key — the form `ssh-keygen -t ecdsa -m PEM` writes
+# (see `src/state/host_key_material.rs`).
+sec1 = { version = "0.7", default-features = false, features = ["der", "alloc"] }
+# Reads the PKCS#1 DER of a PEM private key — the form `ssh-keygen -m PEM` writes, which
+# is what the documented host-key commands produce — so an RSA host key's algorithm and
+# fingerprint are the key's own (see `src/state/host_key_material.rs`).
+pkcs1 = { version = "0.7", features = ["pem"] }
+# Reads the algorithm identifier of a PKCS#8 private key, which says which kind of key
+# its octets hold (see `src/state/host_key_material.rs`).
+pkcs8 = "0.10"
+# Generates the RSA 2048 host key the service creates for a server whose host key it
+# manages (see `src/state/host_key_material.rs`).
+aws-lc-rs = "1"
+# Decodes the base64 key payload of an `SshPublicKeyBody`, which is what says whether
+# the body carries key material at all (see `src/state/ssh_public_key_body.rs`).
+base64 = "0.22"
+# Parses the `Url` a connector names its partner's AS2 or SFTP endpoint with, so the
+# forms accepted are the URL standard's rather than a hand-read prefix
+# (see `src/state/connector_endpoint_url.rs`).
+url = "2"
+# `arn::parse`: the ONE shared ARN parse, which the authorization gate reads a role
+# ARN's account and resource fields through; `iam_authorization`: the ONE shared
+# evaluation of IAM policy documents, which makes that gate's decision.
+service-common = { path = "../common" }
+# The account's IAM store: the authorization gate reads the calling principal's
+# identity policies, and an API_GATEWAY invocation role's, out of it
+# (see `src/state/authorization.rs`).
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+# The account's IAM Identity Center instances: a web app's Identity Center application
+# can only be registered in an instance the account holds, which that service's own
+# store is the authority on (see `src/state/identity_center.rs`).
+service-com-amazonaws-ssoadmin-swbexternalservice = { workspace = true }
+# Reads the PEM framing and the DER of the X.509 certificate `ImportCertificate`
+# carries, so the serial and validity period a certificate reader reports are the
+# certificate's own (see `src/state.rs`).
+x509-cert = { version = "0.2", features = ["pem"] }
+# The SFTP user's credentials an SFTP connector's `UserSecretId` names: read over the
+# in-process callback when a connection on that connector is tested or run
+# (see `src/state/sftp_target.rs`).
+aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# The storage an accepted connector transfer reads from and writes to
+# (see `src/state/connector_delivery.rs`).
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# The Lambda function a workflow's CUSTOM step names as its `Target`, invoked with that
+# step's callback token (see `src/state/connector_delivery.rs`).
+aws-sdk-lambda = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# Creates the service-managed log group a server configured with a `LoggingRole`
+# publishes to, over the in-process callback into this same emulator (no network client
+# feature is enabled: the transport is the emulator's own) — see
+# `src/state/vended_log_group.rs`.
+aws-sdk-cloudwatchlogs = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+sha2 = { workspace = true }
+hex = { workspace = true }
+# Encodes the SHA-256 digest a host-key fingerprint carries, so a suite computes the
+# fingerprint it expects from the key's own bytes rather than through the code under
+# test. TEST-ONLY use of the same version `[dependencies]` pins.
+base64 = "0.22"
+# Generates the OpenSSH host key the HostKey round-trip test supplies, and computes the
+# fingerprint it expects back, independently of the handler under test.
+ssh-key = { version = "0.6", default-features = false, features = ["alloc", "ecdsa", "ed25519", "getrandom"] }
+# `time` for the clock-due start-transition test's `tokio::time::sleep`.
+tokio = { workspace = true, features = ["time"] }
+# Generates the real certificates and key pairs the certificate suite imports, so the
+# serial and validity window it expects back come from the certificate rather than from
+# the code under test. TEST-ONLY.
+rcgen = "0.13"
+# The two services the connector data plane reaches over the in-process callback: the
+# suite mounts them on the same router, so the secret a connector's session
+# authenticates with and the storage its transfer moves bytes through are the real
+# emulated ones. TEST-ONLY.
+service-com-amazonaws-secretsmanager-secretsmanager = { workspace = true }
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+# The CloudWatch Logs service, mounted beside this one by the suite that asserts the
+# service-managed log group a server's logging configuration provisions. TEST-ONLY.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+# The Lambda service, mounted beside this one by the suites that drive a provider or a
+# workflow step whose function this emulator itself holds: the identity provider a
+# server's `IdentityProviderDetails.Function` names, and the `Target` of a workflow's
+# CUSTOM step. TEST-ONLY.
+service-com-amazonaws-lambda-awsgirapiservice = { workspace = true }
+# Writes the .zip deployment package those suites create their function from — the form
+# `FunctionCode$ZipFile` carries. TEST-ONLY.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,222 @@
+[package]
+name = "service-com-amazonaws-apigatewayv2-apigatewayv2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+# The tree's shared service helpers: the ONE caller-supplied-ARN parse
+# (`arn::parse_of`), the ONE derived-id mixer (`stable_hex_id`) and the ONE reading of a
+# data-plane connection whose encryption is negotiated in band (`in_band_tls`).
+service-common = { path = "../common" }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "rt", "sync", "time"] }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+# Hex, for the opaque pagination tokens the paginated readers mint and verify.
+hex = { workspace = true }
+tracing = { workspace = true }
+# The AWS SDK for EC2, driven over the in-process callback
+# (`OperationContext::callback`): the subnets a `CreateVpcLink` places a VPC link's network
+# interfaces in are EC2's resources, so `src/state/ec2_subnets.rs` asks EC2 what the
+# account has rather than deciding it here. Only the generated client is needed — the
+# emulator supplies the transport.
+aws-sdk-ec2 = { version = "1", default-features = false }
+# The AWS SDK for Certificate Manager, driven over the same in-process callback: how the
+# certificate a custom domain name presents was issued is that service's fact, and the
+# mutual-TLS precondition of `CreateDomainName`/`UpdateDomainName` turns on it, so
+# `src/state/acm_certificate_issuance.rs` asks the owner of certificates rather than
+# deciding it here.
+aws-sdk-acm = { version = "1", default-features = false }
+# The AWS SDK for Lambda, driven over the same in-process callback: an `AWS_PROXY` route
+# and a `REQUEST` authorizer are answered by the function they name, which lives in the
+# Lambda service, so `src/service/invoke/` asks Lambda to run it rather than deciding the
+# answer here.
+aws-sdk-lambda = { version = "1", default-features = false }
+# The AWS SDK for EventBridge, Amazon SQS and Step Functions, driven over the same in-process
+# callback: an HTTP api route whose integration names a first-class `IntegrationSubtype`
+# performs that AWS service action, which lives in the service that owns it, so
+# `src/service/invoke/` calls it there rather than deciding the answer here.
+aws-sdk-eventbridge = { version = "1", default-features = false }
+aws-sdk-sqs = { version = "1", default-features = false }
+aws-sdk-sfn = { version = "1", default-features = false }
+# And the same for Amazon Kinesis Data Streams, whose `Kinesis-PutRecord` subtype a route
+# performs by putting the mapped record on the stream THAT service holds
+# (`src/service/invoke/service_action/kinesis.rs`).
+aws-sdk-kinesis = { version = "1", default-features = false }
+# And the same for AppConfig, whose `AppConfig-GetConfiguration` subtype a route performs by
+# reading the configuration in force for the triple it maps out of THAT service
+# (`src/service/invoke/service_action/appconfig.rs`).
+aws-sdk-appconfig = { version = "1", default-features = false }
+# Base64, for the one encoding an HTTP api's proxy event states a payload in when it is not
+# text (`isBase64Encoded`), in both directions.
+base64 = "0.22"
+# The RFC 6455 WebSocket protocol, server side: a WEBSOCKET api's data plane completes the
+# opening handshake and frames every message with this maintained implementation over the
+# core-owned socket (`src/service/websocket/transport.rs`) rather than with anything
+# hand-written. `handshake` only — this crate serves the SERVER half and opens no connection
+# of its own, and the core owns TLS.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# The `Stream`/`Sink` halves of that socket, so a frame arriving and a frame pushed to the
+# connection are awaited together.
+futures-util = { version = "0.3", default-features = false }
+# The HTTP/1 request parser (the one that WebSocket implementation reads a handshake with):
+# a WEBSOCKET api's socket reads the opening handshake's own head before the handshake is
+# completed, because the decision it needs — the `$connect` route's integration and the
+# authorizer in front of it — is awaited.
+httparse = "1"
+# The HTTP/1.1 server a WEBSOCKET api's socket answers every request on it that is NOT an
+# opening handshake with: that socket is the api's whole `ApiEndpoint`, where the
+# `@connections` management API is published too, so an ordinary request made there is
+# served by this emulator's own front door (`src/service/websocket/endpoint_http.rs`).
+# `hyper-util` carries the tokio IO and timer adapters for it, `http-body-util` the bounded
+# body reader and the one-shot body.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+# The TLS termination a CUSTOM DOMAIN NAME's own address performs: the address is published
+# for `https` callers, and what it presents there is the Certificate Manager certificate the
+# domain name's endpoint names, which the core's own TLS server cannot present (it presents
+# the emulator's own certificate and takes no other). `tokio-rustls` drives that handshake
+# over the core-owned socket; the certificate selection and the key loading themselves are
+# `service-common`'s one shared statement of them
+# (`acm_certificate_termination`). The same versions the sibling API Gateway and Elastic Load
+# Balancing crates terminate a listener's handshake with.
+rustls = { workspace = true }
+tokio-rustls = "0.26"
+# Matches an `IntegrationResponseKey` written as a regular expression (`/2\d\d/`), which is
+# how a WebSocket integration's responses are selected by the status a call produced.
+regex = "1"
+# Validates a message served by a WEBSOCKET route against the JSON Schema of the `Model` its
+# `RequestModels` names — the maintained validator for the format, with draft 4 among its
+# dialects, which is the one `Model$Schema` documents a model is written in. It computes over
+# data in process: it evaluates nothing, and it resolves NO schema resource beyond the
+# model's own document, because the data plane replaces its resource loader with one that
+# resolves nothing (`service::websocket::request_model`) — so a stored schema cannot name a
+# file, a host or a URL for this emulator to read.
+boon = "0.6"
+# The percent-decoder the HTTP api data plane reads a request target with
+# (`src/service/invoke.rs`): an HTTP api decodes each segment of the target before it selects
+# a route, and the maintained decoder for RFC 3986 escapes is this crate's. Tests use its
+# ENCODER for the same grammar, to spell the label an SDK client would send.
+percent-encoding = "2"
+# The URL reader two caller-supplied values of this control plane are held to: a CORS
+# configuration's allowed ORIGIN (`Cors$AllowOrigins`, the `scheme://host[:port]` RFC 6454
+# serializes) and a JWT authorizer's ISSUER (the https URL an OpenID discovery document is
+# published under). Both are URLs a caller sends, so they are read by this maintained parser
+# rather than by splitting the text here.
+url = "2"
+# Emits the YAML spelling of an exported API definition ("an exported definition of an API
+# in a particular output format, for example, YAML", `ExportedApi`): yaml-rust2 is the
+# pure-Rust YAML 1.2 implementation the other services in this tree read and write YAML
+# with, so the one output type `ExportApi` serves beside JSON is produced by a maintained
+# emitter rather than written by hand.
+yaml-rust2 = { version = "0.10", default-features = false }
+# The ONE renderer of an API Gateway mapping template ("a map of Velocity templates",
+# `Integration$RequestTemplates`): a WEBSOCKET api's MOCK integration carries the same
+# `TemplateMap` values the REST data plane renders, so this crate drives that renderer
+# rather than keeping a second copy of the language's rules
+# (`service::mapping_template::rendered_without_directives`).
+service-com-amazonaws-apigateway-backplanecontrolservice = { workspace = true }
+# The WebSocket CONNECTION REGISTRY the `@connections` management API serves: a connection
+# this api's socket carries is registered there with the channel that makes a
+# `PostToConnection` a real delivery, which is the seam that crate's state documents for the
+# data plane of the api that owns the connection.
+service-com-amazonaws-apigatewaymanagementapi-apigatewaymanagementapi = { workspace = true }
+# The two stores the authorization gate reads (`src/service/authorization.rs`): the operations
+# whose model declares `AccessDeniedException` decide whether IAM lets the caller perform the
+# action, and the SESSION a credential speaks for lives in STS's store while the POLICIES in
+# force on that principal live in IAM's. Only their `state` accessors are used; the DECISION
+# itself is `service-common`'s one shared evaluation.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+# The CloudWatch METRIC STORE the series a stage publishes land in (`src/service/metrics.rs`,
+# which owns the namespace and the one appender; the per-request series of an HTTP api's stage
+# are `src/service/invoke/request_metrics.rs` and the per-call series of a WEBSOCKET api's
+# stage are `src/service/websocket/transport.rs`): the counters and measurements of the calls a
+# deployed stage answered go into the one store `ListMetrics` and `GetMetricStatistics` read, so
+# a metric has one home. They never travel over `PutMetricData`, which refuses a publish into a
+# namespace the services own.
+service-com-amazonaws-cloudwatch-graniteserviceversion20100801 = { workspace = true }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# Declares one module per `tests/all/<name>.rs` in the single integration-test target
+# (`tests/all/main.rs`), so a new suite is a new file and needs no declaration. DEV-ONLY.
+automod = { workspace = true }
+sha2 = { workspace = true }
+# SHA-1, the one hash RFC 6455 §1.3 derives a server's `Sec-WebSocket-Accept` with: the
+# upgrade suite computes the accept value a client's own key owes, independently of the
+# WebSocket implementation that answers the handshake. DEV-ONLY.
+sha1 = "0.10"
+# The client half of the test harness's WebSocket conversation: a case dials the api's
+# announced socket over TCP (`tokio/net`) and waits a bounded time for a frame
+# (`tokio/time`).
+tokio = { workspace = true, features = ["net", "time"] }
+# The EC2 service, mounted beside this one in the test harness: that a VPC link can only
+# be created in subnets of one VPC the account really has is driven end to end with the
+# owner of subnets on the same engine. DEV-ONLY: this crate depends on no other service's
+# crate outside its tests.
+service-com-amazonaws-ec2-amazonec2 = { workspace = true }
+aws-sdk-ec2 = { version = "1", default-features = false }
+# The AWS Lambda service, mounted beside this one in the test harness: an `AWS_PROXY`
+# route's answer is the answer of a function that service holds and runs, so the data plane
+# is driven end to end with the owner of functions on the same engine. DEV-ONLY.
+service-com-amazonaws-lambda-awsgirapiservice = { workspace = true }
+# Writes the .zip deployment package the test uploads, the way a caller uploads one.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# Amazon Cognito user pools, mounted beside this one in the test harness: the tokens a JWT
+# authorizer accepts are minted by that service, so the scope gate is driven end to end with
+# the pool that issued the token rather than with a token written in a test. DEV-ONLY.
+service-com-amazonaws-cognitoidentityprovider-awscognitoidentityproviderservice = { workspace = true }
+# EventBridge, Amazon SQS, IAM and the token service, mounted beside this one in the test
+# harness: a route whose integration names a first-class service action is driven end to end
+# against the services that OWN that action and the role it is performed under. DEV-ONLY.
+service-com-amazonaws-eventbridge-awsevents = { workspace = true }
+service-com-amazonaws-sqs-amazonsqs = { workspace = true }
+# Step Functions, mounted beside this one in the test harness: a route whose integration names
+# a first-class Step Functions subtype starts a run of a state machine THAT service holds, and
+# `tests/all/http_api_step_functions_subtype.rs` reads the execution back through its own
+# `DescribeExecution`. DEV-ONLY.
+service-com-amazonaws-sfn-awsstepfunctions = { workspace = true }
+# AppConfig, mounted beside this one in the test harness: a route whose integration names the
+# `AppConfig-GetConfiguration` subtype reads a configuration THAT service holds and deployed,
+# and `tests/all/http_api_appconfig_subtype.rs` deploys it through AppConfig's own operations
+# rather than planting it. DEV-ONLY.
+service-com-amazonaws-appconfig-amazonappconfig = { workspace = true }
+# The XML reader the service-action suite reads a first-class subtype route's answer with:
+# the answer of a QUERY api is that api's own `{Action}Response` envelope, so the test parses
+# it the way a client's XML reader does rather than by slicing the body. DEV-ONLY.
+quick-xml = "0.41"
+# CloudWatch Logs, mounted beside this one in the test harness: the access-log record a stage
+# writes lands in a log group that service holds, and `tests/all/http_api_access_logging.rs`
+# reads the delivery back through its own `FilterLogEvents`. DEV-ONLY.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+# Certificate Manager, mounted beside this one in the test harness: how the certificate a
+# custom domain name presents was issued is that service's fact, so the mutual-TLS
+# precondition is driven end to end against the owner of certificates on the same engine
+# rather than against an ARN written into a test. DEV-ONLY.
+service-com-amazonaws-acm-certificatemanager = { workspace = true }
+# Generates the certificate material a case imports into that service, the way a client
+# brings its own: something other than the code under test. DEV-ONLY.
+rcgen = "0.13"
+# The CLIENT half of the in-band TLS upgrade a client of AWS performs before its opening
+# handshake (a WEBSOCKET api announces a `wss://` address, and a custom domain name's own
+# address is dialled with TLS too) is driven by the `rustls`/`tokio-rustls` pair declared
+# above as this crate's own dependencies.
+
+[lints]
+workspace = true

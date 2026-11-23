@@ -1,0 +1,57 @@
+[package]
+name = "service-com-amazonaws-dataexchange-dataexchange"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Identifier minting: the SHA-256 digest behind a minted `Id`, rendered as hex.
+sha2 = { workspace = true }
+hex = { workspace = true }
+# The integrity check of content uploaded to a URL this service mints: the `Md5Hash` the
+# job declared and HTTP's own `Content-MD5` are both Base64 MD5 digests of the body.
+md-5 = "0.10"
+# `request_path`: the one reading of a request URI's path, which the upload plane's
+# routing goes through rather than splitting a URI of its own; `iam_authorization`: the
+# one evaluation of policy documents, which `StartJob` decides a data access source
+# bucket's grant to AWS Data Exchange with.
+service-common = { path = "../common" }
+# The calendar arithmetic behind the earliest end a data grant may name: the UTC date of
+# the clock's current instant plus two days, and that date as ISO 8601 writes one.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+# Amazon S3 client the source of an Amazon S3 data access is read through: `StartJob`
+# reads the source bucket's policy and its objects over the in-process callback into this
+# same emulator (no network client feature is enabled: the transport is the emulator's own).
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+sha2 = { workspace = true }
+hex = { workspace = true }
+# The upload tests compute the Base64 MD5 and the entity tag of the content they PUT,
+# the way a client uploading to a presigned target does.
+md-5 = "0.10"
+# The data access suite mounts the S3 service beside DataExchange on one engine, because
+# StartJob reads a data access's source by calling S3 in process.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+
+[lints]
+workspace = true

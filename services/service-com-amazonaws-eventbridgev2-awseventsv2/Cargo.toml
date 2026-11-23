@@ -1,0 +1,92 @@
+[package]
+name = "service-com-amazonaws-eventbridgev2-awseventsv2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Hex, to render the opaque ListEventBuses NextToken from the page cursor and
+# the content-deduplication digest PutEvents indexes an event under.
+hex = { workspace = true }
+# SHA-256, for the "hash of the event content" CONTENT_BASED deduplication keys
+# PutEvents entries on: a fixed-width key keeps that index small whatever the
+# size of the event.
+sha2 = { workspace = true }
+# UUIDs, for rendering the `EventId` PutEvents assigns an accepted entry in the
+# hyphenated 8-4-4-4-12 form a client parses an event id as.
+uuid = "1"
+# `event_pattern`: the ONE reading and evaluation of an EventBridge event
+# pattern, which is the language a subscriber's `FilterConfiguration` filters
+# are written in; `jsonata`: this workspace's one BOUNDED seam onto the
+# maintained JSONata interpreter, which is how a subscriber's own `{% … %}`
+# expressions are evaluated — the ceilings that confine an engine evaluating
+# caller-written text are stated and met there, and this crate adds its own
+# per-call budget on top (`state::event_expressions`); `arn`: the one parse of a
+# target ARN, so this crate does not split a caller's ARN its own way
+# (`state::subscribers`, `state::subscriber_delivery`).
+service-common = { path = "../common" }
+# The engine behind a modelled `@pattern` at the request boundary, asked in
+# `service::unapplied_patterns` whether that boundary can compile one at all.
+regex = "1.13"
+# Evaluates a modelled `@pattern` whose look-around the boundary's engine cannot
+# compile, so the requirement the model states for such a member still reaches a
+# request (`service::unapplied_patterns`).
+fancy-regex = "0.16"
+# The AWS SDK for Amazon SQS, driven over the in-process callback
+# (`OperationContext::callback`): a subscriber whose target is a queue delivers
+# each matching event with `SendMessageBatch`, the API `SqsParameters` states
+# its values are forwarded to. Only the generated client is needed — the
+# emulator supplies the transport, so the SDK's own HTTPS stack and runtime are
+# left out.
+aws-sdk-sqs = { version = "1", default-features = false }
+# The AWS SDK for Amazon SNS, driven over the same in-process callback: a
+# subscriber whose target is a topic publishes each matching event with
+# `PublishBatch`, the API `SnsParameters` states its values are forwarded to,
+# and a failed delivery is recorded on a topic the same way.
+aws-sdk-sns = { version = "1", default-features = false }
+
+[dev-dependencies]
+# Declares one module per `tests/all/<name>.rs`, so a new suite is picked up by
+# being added rather than by editing a list.
+automod = { workspace = true }
+# Amazon SQS, mounted beside this service on one engine in the delivery suite,
+# because a delivery is asserted where a client sees it: on the queue the
+# subscriber's target names.
+service-com-amazonaws-sqs-amazonsqs = { workspace = true }
+# AWS KMS, mounted beside this service on one engine in the encryption-key
+# suite: whether a bus's `KmsKeyIdentifier` names a key that exists is KMS's
+# answer, so the rule can only be asserted with a KMS to ask.
+service-com-amazonaws-kms-trentservice = { workspace = true }
+# Amazon SNS, mounted beside this service in the topic-target suite: a delivery
+# to a topic is asserted where a client sees it, on a queue subscribed to that
+# topic.
+service-com-amazonaws-sns-amazonsimplenotificationservice = { workspace = true }
+# IAM, mounted beside this service in the topic-target suite: what the role a
+# subscriber delivers under may do is IAM's answer, so the rule can only be
+# asserted with an IAM to ask.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+# Decodes the rpcv2Cbor error envelope the refusal suite reads a refusal's error
+# code and whole `Message` out of, rather than scanning the body as text.
+aws-smithy-cbor = "0.62.2"
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,109 @@
+[package]
+name = "service-com-amazonaws-ses-simpleemailservice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true, features = ["time", "sync"] }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# The digest behind every server-generated opaque id this service answers with
+# (SendEmail's MessageId, a domain identity's verification token) and its hex
+# rendering. Both are already in this crate's dependency closure.
+sha2 = { workspace = true }
+hex = { workspace = true }
+# `ipnet`: the ONE reading of an IP address or range in CIDR notation, which a
+# receipt IP address filter's `Cidr` is documented as carrying.
+ipnet = "2"
+# `mailparse`: the ONE reading of an RFC 5322 / MIME message, which
+# `SendRawEmail`'s `RawMessage` carries — its header block, the address lists on
+# its From:, To:, Cc: and Bcc: lines, and its textual part.
+mailparse = "0.16"
+# The maintained Handlebars implementation, which RENDERS an email template of this account
+# over the replacement values a request carries (`state::template_rendering`): a template's
+# subject line and body parts are written in that language, so the substitution is performed
+# by a maintained engine rather than by one written here. A library that computes over data:
+# it opens nothing, starts nothing and reaches nothing, and the module that drives it bounds
+# the template it is handed, the repetitions the data can ask for and the bytes it may
+# produce. Already in this workspace's build and lockfile (the alerting templates of the
+# Amazon OpenSearch Service crate render through it), so no new capability class arrives with
+# this declaration.
+handlebars = { version = "6", default-features = false }
+# The UTC calendar rendering of the `Date` header the MIME message a template renders to
+# carries (`state::template_rendering`), from the maintained calendar crate this workspace
+# already formats instants with rather than by laying the RFC 5322 date form out here.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+# `email_address`: the ONE reading of a caller-supplied email address and domain name,
+# shared with every other service whose model documents a member as one — the form this
+# service documents (`UserName@[SubDomain.]Domain.TopLevelDomain`) is read through it
+# rather than stated again here.
+# `iam_authorization`: the shared evaluation of policy documents against
+# (action, resource, principal), which decides whether the Amazon S3 destination a receipt
+# rule's `S3Action` names really permits Amazon SES to write a received message into it.
+# `s3_client`: the in-process Amazon S3 client that pre-flight reads the destination
+# bucket's policy through (`state::s3_action_authorization`).
+service-common = { path = "../common" }
+# The IAM store holds the identity-based policies of the principal a request speaks for,
+# and the STS store resolves which principal that is: the request-authorization decision
+# every send takes (`service::authorization`) reads both services' OWN state accessors
+# rather than keeping a second copy of either fact.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+# A receipt rule's `WorkmailAction` hands the received message to a WorkMail organization,
+# whose email flow it then enters — and WorkMail Message Flow models no create, so the
+# delivery is a write through the seam THAT service states for it
+# (`state::email_flow`), over the one shared engine, rather than an API call.
+service-com-amazonaws-workmailmessageflow-giraffemessageintransitservice = { workspace = true }
+# The same pre-flight reads each destination's owner over the in-process callback, so the
+# policies it judges are the ones those services themselves hold: `aws-sdk-s3` for the
+# bucket's error codes, `aws-sdk-kms` for the key's manager and its key policy,
+# `aws-sdk-lambda` for the function's resource policy and `aws-sdk-sns` for the topic and its
+# access policy. Only the generated clients are needed — the emulator supplies the transport.
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+aws-sdk-lambda = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+aws-sdk-sns = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# `ring`: the cryptography behind the two things Amazon SES's receiving half really performs —
+# the Ed25519 signature a message from an Easy DKIM identity carries and the key pair it is made
+# with (`state::dkim`), and the AES-256-GCM content encryption of the Amazon S3 encryption
+# client envelope a received message is saved in, plus the randomness both draw from
+# (`state::s3_encryption_envelope`). The same crate the other services of this workspace seal
+# and sign with, already in its lock file.
+ring = "0.17"
+# `memchr`: linear-time substring search over BYTES, which is what scanning a received message
+# for a scan's published test signature costs the SUM of the two lengths rather than their
+# product (`state::received_scan`).
+memchr = "2"
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# The destination pre-flight suites mount Amazon S3, KMS, Lambda and Amazon SNS beside this
+# service on one engine, exactly as the assembled router mounts them, and make every bucket,
+# bucket policy, key, function, permission and topic through those services' OWN operations
+# over the in-process callback.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+service-com-amazonaws-kms-trentservice = { workspace = true }
+service-com-amazonaws-lambda-awsgirapiservice = { workspace = true }
+service-com-amazonaws-sns-amazonsimplenotificationservice = { workspace = true }
+# The `LambdaAction` suite deploys a REAL handler, so the deployment package it uploads is a
+# .zip archive it writes in memory — the form `FunctionCode$ZipFile` carries.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

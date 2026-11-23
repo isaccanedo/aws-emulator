@@ -1,0 +1,38 @@
+[package]
+name = "service-com-amazonaws-partnercentralaccount-partnercentralaccount"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Opaque list-pagination cursors: the resume key, hex-encoded.
+hex = { workspace = true }
+# `service-common` carries the workspace's ONE wording of a boundary constraint refusal:
+# the counted envelope, each clause, which clauses state no value, and the order an
+# enumerated type's admissible values are listed in.
+service-common = { path = "../common" }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+sha2 = { workspace = true }
+
+[lints]
+workspace = true

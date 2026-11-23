@@ -1,0 +1,178 @@
+[package]
+name = "service-com-amazonaws-cognitoidentityprovider-awscognitoidentityproviderservice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+service-common = { path = "../common" }
+# The WAFv2 web ACL in front of a user pool decides the pool's API operations
+# (`src/service/web_acl.rs`): the association and the rule evaluation are WAFv2's own
+# records and its own data plane, read through that crate rather than copied here.
+service-com-amazonaws-wafv2-awswaf-20190729 = { workspace = true }
+# A user pool's authentication and registration traffic publishes the AWS/Cognito metric
+# series a client watches it through (`src/state/auth_metrics.rs`): the datapoints go into
+# CloudWatch's OWN metric store, the one `GetMetricStatistics` and `ListMetrics` read, so
+# one metric has one home.
+service-com-amazonaws-cloudwatch-graniteserviceversion20100801 = { workspace = true }
+# The IAM store holds the access keys of the account's users and the identity-based
+# policies in force on them: the authorization gate in front of this service's signed
+# operations (`src/service/iam_authorization.rs`) reads IAM's OWN state accessors rather
+# than keeping a second copy of either fact.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+# Invoking a user pool's configured Lambda triggers, over the in-process callback
+# into this same emulator (`src/state/lambda_triggers.rs`).
+aws-sdk-lambda = { version = "1", default-features = false }
+# The clients that resolve a user pool's log delivery destinations where the services
+# that own them hold them, over the in-process callback into this same emulator
+# (`src/ops/set_log_delivery_configuration/log_destinations.rs`): a CloudWatch Logs log
+# group, an Amazon Data Firehose stream and an Amazon S3 bucket. No network client
+# feature is enabled: the transport is the emulator's own.
+aws-sdk-cloudwatchlogs = { version = "1", default-features = false }
+# The key a pool's `LambdaConfig.KMSKeyID` names wraps the data key of the message a custom
+# sender trigger's code travels in (`src/state/lambda_triggers/custom_email.rs`), over the
+# in-process callback into this same emulator.
+aws-sdk-kms = { version = "1", default-features = false }
+# Pinned: from 1.127.0 this client requires `aws-smithy-http` 0.64.3, which the
+# workspace's signing stack does not resolve to; 1.126.0 is the newest release that
+# builds against the `aws-smithy-http` this lock already holds.
+aws-sdk-firehose = { version = "=1.126.0", default-features = false }
+aws-sdk-s3 = { version = "1", default-features = false }
+# `time` on top of the workspace features: a user-pool Lambda trigger invocation is
+# bounded by Amazon Cognito's own trigger budget (`src/state/lambda_triggers.rs`), which
+# `tokio::time::timeout` applies.
+tokio = { workspace = true, features = ["time"] }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Key generation and signing of the user-pool tokens: a pool's keys are RSA and
+# every token it issues is signed RSASSA-PKCS1-v1_5 over SHA-256 (RS256, RFC 7518
+# §3.3), which is the algorithm a pool's own discovery document advertises and the
+# one every verifier of a Cognito token is configured for. The key generation and
+# the signature come from `aws-lc-rs`, which this workspace already builds and
+# whose RSA implementation carries no advisory, rather than from the pure-Rust
+# `rsa` crate, whose timing advisories (RUSTSEC-2023-0071, GHSA-4grx-2x9w-596c)
+# this repository's dependency audit blocks.
+aws-lc-rs = "1"
+# HMAC-SHA256 for the app client `SecretHash` verification
+# (`src/state/pool_resources.rs`).
+ring = "0.17"
+# A custom sender trigger's event carries the encrypted code as text, so the message is
+# base64-encoded into it (`src/state/lambda_triggers/custom_email.rs`).
+base64 = "0.22"
+# Constant-time byte comparison, for checking a presented app client secret
+# against the stored one without leaking how much of it matched. `ring`'s own
+# `constant_time::verify_slices_are_equal` is deprecated, which this
+# workspace's `-D warnings` build rejects.
+subtle = "2.6"
+# A user pool's SAML 2.0 signing certificate is "the x.509 certificate that signs SAML
+# 2.0 authentication requests for your user pool", so this service issues a REAL
+# self-signed X.509 certificate over the pool's own RSA signing key for every pool it
+# creates (`src/state/saml_signing_certificate.rs`). rcgen is the generator this tree
+# already uses for certificate material.
+rcgen = "0.13"
+# Spells the private key of a user's software token in base32, the encoding an
+# authenticator app provisioned with a shared secret reads a key in
+# (`src/state/software_tokens.rs`).
+data-encoding = "2"
+# Computes the one-time password that authenticator emits from that key (RFC 6238's
+# TOTP), which `VerifySoftwareToken` registers the authenticator against: the code has
+# to be byte-identical to the one the app shows, so it comes from a library of that
+# algorithm rather than from an implementation of it here.
+totp-lite = "2.0"
+# Reads the CSV file a user import job was handed (`src/state/user_import.rs`): the
+# delimited-text reader this workspace already parses CSV with, so a quoted field or an
+# embedded separator is read the way every other reader of that format reads it.
+csv = "1.3"
+# `url`: reads the scheme and the host of a redirect URL an app client registers
+# (`src/state/client_preconditions.rs`), the way every other reader of a URL in this
+# tree does, rather than scanning the authority by hand. At 2.5.9 or newer, where
+# `Url::origin()` no longer recurses once per `blob:` prefix of a caller-supplied URL.
+url = "2.5.9"
+# The device-authentication exchange of a remembered device (`src/state/device_auth.rs`)
+# is Secure Remote Password over the 3072-bit group, so:
+# `srp`: the group itself (its prime and generator), taken from the library that defines
+# the SRP groups rather than written out here.
+srp = "0.6"
+# `num-bigint`: the modular exponentiation that computes the server's public value and
+# the shared secret over that group.
+num-bigint = "0.4"
+# `sha2` and `hkdf`: the SHA-256 digests of the SRP key schedule and the HKDF-SHA256
+# expansion that turns its shared secret into the key the device's password claim is
+# signed under.
+sha2 = "0.10"
+hkdf = "0.12"
+# `hex`: the SRP values travel as hexadecimal in `ChallengeParameters`, read and written
+# with the codec this tree already encodes hexadecimal with.
+hex = { workspace = true }
+# `ipnet`: reads the CIDR notation a pool's threat-protection address exceptions are
+# "displayed and set in" and decides whether a request's address lies in one of those
+# blocks (`src/state/risk_exceptions.rs`).
+ipnet = "2"
+# `regex`: a `Number` schema attribute's values have the form the pool's schema
+# validation constrains them to, and a value that does not match that pattern is
+# refused with it (`src/state/attributes.rs`) — matched by the regex engine this
+# tree already compiles patterns with rather than by scanning the value by hand.
+regex = "1.13"
+# The validity window rcgen stamps on that certificate is the one the model documents
+# for an issued signing certificate, so the two instants are converted from the pool's
+# `SystemTime`s into the date-time type rcgen takes.
+time = { version = "0.3.55", default-features = false, features = ["std"] }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# Declares one module per `tests/all/<name>.rs`, so the crate's single integration-test
+# target picks a suite up from its file.
+automod = { workspace = true }
+hex = { workspace = true }
+# The signing-certificate suite decodes what `GetSigningCertificate` answers and reads
+# the X.509 certificate inside it the way the SAML identity provider an operator
+# installs it at would, rather than matching on its text.
+x509-cert = "0.2"
+# That suite reads the RSA public key out of the certificate's `SubjectPublicKeyInfo`
+# with the library that defines the PKCS #1 `RSAPublicKey` structure it carries, so it
+# can be compared with the key the pool publishes in its key set.
+pkcs1 = "0.7"
+# The custom-sender suite mounts the services that own the other halves of that trigger
+# beside this one on a single engine — exactly as the assembled emulator does — because the
+# trigger wraps the code with a key the key service holds and hands it to a function Lambda
+# holds, which in turn writes what it received to a queue.
+service-com-amazonaws-kms-trentservice = { workspace = true }
+service-com-amazonaws-lambda-awsgirapiservice = { workspace = true }
+service-com-amazonaws-sqs-amazonsqs = { workspace = true }
+# A deployment package is a .zip archive, and the trigger function's module is one entry in
+# it.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# The log-delivery suite mounts the services that OWN a user pool's log delivery
+# destinations beside this one on a single engine — exactly as the assembled emulator
+# does — because `SetLogDeliveryConfiguration` resolves each destination by calling
+# them in process.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+service-com-amazonaws-firehose-firehose-20150804 = { workspace = true }
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+# The authorization suite makes the principals it calls as through IAM's own operations,
+# so the documents the gate reads are the ones that service wrote.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+# The software-token suite computes the one-time passwords it presents from RFC 6238's
+# definition — the HMAC-SHA-1 of the time step over the key the association handed out —
+# rather than from the TOTP library the service computes with, so a wrong algorithm in the
+# service cannot be the reason a row passes.
+hmac = "0.12"
+sha1 = "0.10"
+
+[lints]
+workspace = true

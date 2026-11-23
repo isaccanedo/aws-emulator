@@ -1,0 +1,59 @@
+[package]
+name = "service-com-amazonaws-ivschat-amazoninteractivevideoservicechat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+# The clients that resolve a logging configuration's destination where the service that
+# owns it holds it, over the in-process callback into this same emulator
+# (`src/state/log_destinations.rs`): an Amazon S3 bucket, a CloudWatch Logs log group and
+# an Amazon Kinesis Data Firehose delivery stream. No network client feature is enabled:
+# the transport is the emulator's own.
+aws-sdk-s3 = { version = "1", default-features = false }
+aws-sdk-cloudwatchlogs = { version = "1", default-features = false }
+# Pinned: from 1.127.0 this client requires `aws-smithy-http` 0.64.3, which the workspace's
+# signing stack does not resolve to; 1.126.0 is the newest release that builds against the
+# `aws-smithy-http` this lock already holds.
+aws-sdk-firehose = { version = "=1.126.0", default-features = false }
+# Hex codec for the opaque `nextToken` ListRooms issues.
+hex = { workspace = true }
+# The AEAD a chat token's claims are sealed with: `CreateChatToken` answers "an encrypted
+# token", so the value is the session encrypted under a key only this service holds
+# (`src/state/chat_tokens.rs`). No AES-NI feature detection beyond the `aes` backend, and no
+# OS random source of its own: the entropy comes from `rand` below.
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+# The operating-system-seeded generator the chat-token key, nonces and per-token identifiers
+# are drawn from, so an issued token is not predictable from another one.
+rand = "0.9"
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+sha2 = { workspace = true }
+# The destination-resolution suite mounts the services that OWN a logging configuration's
+# destination beside this one on a single engine — exactly as the assembled emulator does —
+# because a create or update resolves the destination by calling them in process.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+service-com-amazonaws-firehose-firehose-20150804 = { workspace = true }
+
+[lints]
+workspace = true

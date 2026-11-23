@@ -1,0 +1,358 @@
+[package]
+name = "service-com-amazonaws-cloudformation-cloudformation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+# The clients the CloudFormation resource provisioner calls Amazon S3 and IAM through for
+# a stack's declared buckets and roles, over the in-process callback into this same
+# emulator (no network client feature: the transport is the emulator's own). See
+# `state::provisioner`.
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+aws-sdk-iam = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# Publishes this service's own StackSet status-change events onto the account's default
+# EventBridge bus, over the in-process callback into this same emulator (no network client
+# feature: the transport is the emulator's own). See `state::stack_set_events`.
+aws-sdk-eventbridge = { version = "1", default-features = false }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+# `tokio::time` drives the tests' wait past a stack transition's due instant, and
+# `tokio::spawn` serves each in-process provisioning call on a task of its own, so a chain
+# of them does not pile one request's frames onto another's stack (see
+# `state::provisioning::dispatch`).
+tokio = { workspace = true, features = ["time", "rt"] }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+# Reads the ORDER a template body declares one of its sections in, which a loaded
+# `serde_json::Value` no longer carries (its object members are sorted): the JSON spelling is
+# walked with serde's own map visitor rather than with a second parser of the format
+# (`state::declaration_order`).
+serde = { workspace = true }
+tracing = { workspace = true }
+# Signs the in-process call a stack's resource provisioning makes to the service that
+# owns the resource: the emulator verifies every request signature, and the credential
+# scope is what routes the call. The SDK's own signer, as the emulator's verifier uses;
+# `http1` is the feature that carries `apply_to_request_http1x`, which puts the signature
+# on the `http` 1.x request this crate builds.
+aws-sigv4 = { version = "1", features = ["http1"] }
+# The identity (access key pair) that signer signs with, and the provider the emulator's
+# own callback hands out.
+aws-credential-types = "1"
+# Hex-encodes the opaque `NextToken` cursor a paginated read hands out, and the digest
+# behind every minted stack id, event id and operation id.
+hex = { workspace = true }
+# Digests the counter + instant behind each minted identifier (see `state::new_identifier`).
+sha2 = { workspace = true }
+# Reads the XML document an awsQuery service answers a provisioning call with (the ARN
+# its create minted, the error code of a refusal). The same maintained XML reader the
+# emulator's own restXml services use.
+quick-xml = "0.41"
+# Percent-encodes the parameters of an awsQuery provisioning call, as its form body and
+# the SigV4 canonical request over it need. The same encoder the emulator's own request
+# verifier uses (`vendor/server/src/request_authentication.rs`).
+percent-encoding = "2"
+# Reads the `TemplateURL` of a template submitted by reference — its scheme, host, path and
+# `versionId` query — rather than hand-rolling a URL parser over caller-supplied text
+# (`state::template_url`).
+url = "2"
+# Reads whether a `RegistrationToken` is spelled as the uuid CloudFormation generates for a
+# registration request, which is what the registry's refusal for an unresolved token turns on
+# (`state::registry::is_registration_token_form`).
+uuid = "1"
+# Applies a parameter declaration's own `AllowedPattern` to the value a stack operation
+# passes for it (`state::parameter_constraints`): the pattern is a regular expression the
+# template author wrote, matched by the maintained engine rather than by a hand-rolled one.
+regex = "1.13"
+# A CloudFormation template body is JSON *or* YAML ("You can write CloudFormation
+# templates in JSON or YAML"), and the YAML spelling carries the short-form intrinsic
+# tags (`!Ref`, `!GetAtt`) that give a template its meaning. yaml-rust2 is a pure-Rust
+# YAML 1.2 implementation whose event stream reports those tags, which a loaded tree
+# drops.
+yaml-rust2 = { version = "0.10", default-features = false }
+# `iam_trust_policy`: the one reading of an IAM trust policy, shared with every other
+# service that resolves a caller-supplied service role before it writes.
+service-common = { path = "../common" }
+# The IAM store a stack operation resolves its `RoleARN` against, to check the role's
+# trust policy lets cloudformation.amazonaws.com assume it before the stack is written.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+# WHO a request speaks for, resolved from the access key id it signed with — the same place
+# `sts:GetCallerIdentity` answers from — so a template, stack policy or identifier list a
+# request names BY REFERENCE is read with that principal's own permissions
+# (`state::caller_object_access`).
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+# The organization this account belongs to, which is AWS Organizations' own record: the
+# StackSets trusted-access operations are about an organization, so whether there is one at
+# all is read from that service's store (`state::organizations_access`).
+service-com-amazonaws-organizations-awsorganizationsv20161128 = { workspace = true }
+# Writes the .zip deployment package an `AWS::Lambda::Function` declaring INLINE code is
+# created from: a template states that function's source TEXT, while Lambda's `ZipFile`
+# member is the bytes of an archive, so the source is archived in memory rather than with a
+# hand-rolled writer (`state::provisioning::lambda_function`). It also READS the ZIP archive
+# an extension's schema handler package arrives as, so the schema `RegisterType` registers is
+# the one the package carries (`ops::register_type`).
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# The service principal an `AWS::Lambda::Function`'s execution role has to admit, and the
+# sentence AWS Lambda refuses a create naming a role it cannot assume with: the stack
+# resolves that role against this account's IAM before it hands it over, and the refusal is
+# worded once, by the service that owns it.
+service-com-amazonaws-lambda-awsgirapiservice = { workspace = true }
+# `shell-words`: the maintained POSIX word splitter, which is how the words of a signalling
+# command line in an instance's boot configuration are read — the quoting and the escaping
+# are the shell's rules rather than this crate's
+# (`state::provisioning::instance_signals`).
+shell-words = "1.1"
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# Declares one module per `tests/all/<name>.rs` from the single `all` test target's root
+# (`tests/all/main.rs`), so a new suite is a new file and nothing lists it.
+automod = { workspace = true }
+# URL-form-encodes the request bodies this crate's integration tests send (the encoder
+# behind the `url` crate), so no test suite hand-rolls a percent-encoder. The floor is the
+# release `url`'s own fix for RUSTSEC-2026-0592 requires, so both resolve together.
+form_urlencoded = "1.2.3"
+# The suites here deploy templates declaring resources of types `state::provisioning`
+# creates in the service that OWNS them, so those services are mounted beside
+# CloudFormation on the one engine the test router builds — the same shape
+# `core/router/src/lib.rs` mounts them in.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+# Amazon S3 Tables, for the `AWS::S3Tables::TableBucket` a stack really creates there
+# (`state::provisioner::s3_table_buckets`): a suite that deploys one must have its owning
+# service mounted beside CloudFormation, or the create is refused and the stack fails.
+service-com-amazonaws-s3tables-s3tablebuckets = { workspace = true }
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+service-com-amazonaws-codepipeline-codepipeline-20150709 = { workspace = true }
+service-com-amazonaws-sns-amazonsimplenotificationservice = { workspace = true }
+# Amazon SQS, for the `AWS::SQS::Queue` and `AWS::SQS::QueuePolicy` a stack really creates
+# there: the queue subscribed to a stack's topic is where a client reads the notification a
+# deployed alarm's action published, so the suite that pins that estate needs it mounted.
+service-com-amazonaws-sqs-amazonsqs = { workspace = true }
+service-com-amazonaws-rds-amazonrdsv19 = { workspace = true }
+# AWS Systems Manager, for the `AWS::SSM::Parameter` a stack really creates there
+# (`state::provisioner`): a suite that deploys one must have its owning service mounted
+# beside CloudFormation, or the create is refused and the stack fails.
+service-com-amazonaws-ssm-amazonssm = { workspace = true }
+# Amazon EC2, for the `AWS::EC2::VPC` and `AWS::EC2::Subnet` a stack really creates there:
+# the suites that deploy a network read the VPC and its subnets back through EC2's own wire.
+service-com-amazonaws-ec2-amazonec2 = { workspace = true }
+# Amazon DynamoDB, for the `AWS::DynamoDB::Table` a stack really creates there — including
+# the one an `AWS::Serverless::SimpleTable` becomes — so a suite that deploys one reads the
+# table, and the stream its specification enabled, back through DynamoDB's own wire.
+service-com-amazonaws-dynamodb-dynamodb-20120810 = { workspace = true }
+# Amazon DynamoDB Streams, which OWNS the stream a declared table's specification enables:
+# the registry the stream is minted in, and the records the table's writes publish to it,
+# live in that service's store, so the suite that drives a declared stream end to end — to
+# the event source mapping the same template wires to it — needs it mounted beside DynamoDB.
+service-com-amazonaws-dynamodbstreams-dynamodbstreams-20120810 = { workspace = true }
+# Amazon Cognito Identity, for the `AWS::Cognito::IdentityPool` and its
+# `AWS::Cognito::IdentityPoolRoleAttachment` a stack really creates there
+# (`state::provisioning::cognito_identity_pool`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack fails.
+service-com-amazonaws-cognitoidentity-awscognitoidentityservice = { workspace = true }
+# Amazon Cognito user pools, for the `AWS::Cognito::UserPool`, its `::UserPoolClient` and its
+# `::UserPoolIdentityProvider` a stack really creates there
+# (`state::provisioning::cognito_user_pool`): a suite that deploys one must have its owning
+# service mounted beside CloudFormation, or the create is refused and the stack fails — and
+# the ids the stack publishes are read back through that service's own wire.
+service-com-amazonaws-cognitoidentityprovider-awscognitoidentityproviderservice = { workspace = true }
+# AWS Step Functions, for the `AWS::StepFunctions::StateMachine` a stack really creates
+# there — including the one an `AWS::Serverless::StateMachine` becomes
+# (`state::provisioning::step_functions_state_machine`): a suite that deploys one must have
+# its owning service mounted beside CloudFormation, or the create is refused and the stack
+# fails.
+service-com-amazonaws-sfn-awsstepfunctions = { workspace = true }
+# Amazon CloudWatch Logs, for the `AWS::Logs::LogGroup`, `AWS::Logs::LogStream` and
+# `AWS::Logs::MetricFilter` a stack really creates there
+# (`state::provisioning::logs_resources`): a suite that deploys one must have its owning
+# service mounted beside CloudFormation, or the create is refused and the stack fails.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+# AWS IoT, for the `AWS::IoT::Authorizer` a stack really creates there
+# (`state::provisioning::iot_authorizer`), for the same reason.
+service-com-amazonaws-iot-awsiotservice = { workspace = true }
+# Amazon CloudFront, for the `AWS::CloudFront::Distribution` and the
+# `AWS::CloudFront::OriginAccessControl` a stack really creates there
+# (`state::provisioning::cloudfront_resources`), for the same reason: the ids a stack
+# publishes for them are the ones that service minted.
+service-com-amazonaws-cloudfront-cloudfront2020-05-31 = { workspace = true }
+# Amazon API Gateway v2, for the `AWS::ApiGatewayV2::Api` a stack really creates there
+# (`state::provisioner`): a suite that deploys one — and grants API Gateway permission to
+# invoke a function behind it — must have its owning service mounted beside CloudFormation,
+# or the create is refused and the stack fails.
+service-com-amazonaws-apigatewayv2-apigatewayv2 = { workspace = true }
+# Amazon API Gateway, for the `AWS::ApiGateway::RestApi` and the resources, methods,
+# deployment and stage of it a stack really creates there
+# (`state::provisioning::apigateway_rest_api`): a suite that deploys a REST API — including
+# the one the AWS SAM transform synthesizes — must have its owning service mounted beside
+# CloudFormation, or the create is refused and the stack fails.
+service-com-amazonaws-apigateway-backplanecontrolservice = { workspace = true }
+# Amazon Kinesis, for the data stream an `AWS::DynamoDB::Table`'s
+# `KinesisStreamSpecification` replicates its changes to: DynamoDB resolves that ARN against
+# the Kinesis service's own stream registry, so a suite that declares one must create the
+# stream there first or the destination never replicates.
+service-com-amazonaws-kinesis-kinesis-20131202 = { workspace = true }
+# AWS Secrets Manager, for the `AWS::SecretsManager::Secret` a stack really creates there
+# (`state::provisioning::secretsmanager_secret`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack fails.
+service-com-amazonaws-secretsmanager-secretsmanager = { workspace = true }
+# Application Auto Scaling, for the `AWS::ApplicationAutoScaling::ScalableTarget` and
+# `AWS::ApplicationAutoScaling::ScalingPolicy` a stack really registers there
+# (`state::provisioning::application_auto_scaling`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack fails.
+service-com-amazonaws-applicationautoscaling-anyscalefrontendservice = { workspace = true }
+# Amazon CloudWatch, which a target-tracking scaling policy's alarms are created in: the
+# policy's own put writes them there, so the service that owns them is mounted beside the
+# rest.
+service-com-amazonaws-cloudwatch-graniteserviceversion20100801 = { workspace = true }
+# Amazon Bedrock Agent's build-time control plane, for the `AWS::Bedrock::KnowledgeBase` a
+# stack really creates there (`state::provisioner::bedrock_knowledge_bases`): a suite that
+# deploys one must have its owning service mounted beside CloudFormation, or the create is
+# refused and the stack fails — and the id the stack publishes is read back through that
+# service's own wire.
+service-com-amazonaws-bedrockagent-amazonbedrockagentbuildtimelambda = { workspace = true }
+# The Amazon Bedrock AgentCore control plane, for the `AWS::BedrockAgentCore::*` types a stack
+# really creates there (`state::provisioner::bedrock_agentcore` and
+# `state::provisioner::bedrock_agentcore_gateways`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack fails —
+# and the identifier the stack publishes is read back through that service's own wire.
+service-com-amazonaws-bedrockagentcorecontrol-amazonbedrockagentcorecontrol = { workspace = true }
+# Amazon ECR, for the `AWS::ECR::Repository` a stack really creates there
+# (`state::provisioner`): a suite that deploys one must have its owning service mounted
+# beside CloudFormation, or the create is refused and the stack fails.
+service-com-amazonaws-ecr-amazonec2containerregistry-v20150921 = { workspace = true }
+# Amazon ECS, for the `AWS::ECS::Cluster` and the `AWS::ECS::TaskDefinition` a stack really
+# creates there (`state::provisioning::ecs_task_definition`): a suite that deploys one must
+# have its owning service mounted beside CloudFormation, or the create is refused and the
+# stack fails — and the revision-qualified ARN the stack publishes is read back through that
+# service's own wire.
+service-com-amazonaws-ecs-amazonec2containerservicev20141113 = { workspace = true }
+# Amazon EC2 Auto Scaling, for the `AWS::AutoScaling::AutoScalingGroup` a stack really
+# creates there (`state::provisioner::compute_fleet`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack fails —
+# and the group's zones and ARN are read back through that service's own wire.
+service-com-amazonaws-autoscaling-autoscaling-2011-01-01 = { workspace = true }
+# AWS AppConfig, for the `AWS::AppConfig::Application`, `::Environment`,
+# `::ConfigurationProfile` and `::DeploymentStrategy` a stack really creates there
+# (`state::provisioning::appconfig_resources`): a suite that deploys one must have its owning
+# service mounted beside CloudFormation, or the create is refused and the stack fails — and
+# the ids the stack publishes are read back through that service's own wire.
+service-com-amazonaws-appconfig-amazonappconfig = { workspace = true }
+# AWS AppSync, for the `AWS::AppSync::Api`, the `AWS::AppSync::ChannelNamespace` and the
+# `AWS::AppSync::SourceApiAssociation` a stack really creates there
+# (`state::provisioning::appsync_event_and_merged_apis`): a suite that deploys one must have
+# its owning service mounted beside CloudFormation, or the create is refused and the stack
+# fails — and the ids, ARNs and endpoints the stack publishes are read back through that
+# service's own wire.
+service-com-amazonaws-appsync-awsdeepdishcontrolplaneservice = { workspace = true }
+# Elastic Load Balancing v2, for the `AWS::ElasticLoadBalancingV2::LoadBalancer`,
+# `::TargetGroup`, `::Listener` and `::ListenerRule` a stack really creates there
+# (`state::provisioning::elastic_load_balancing`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack fails —
+# and the ARNs the stack publishes are read back through that service's own wire. The CLASSIC
+# crate comes with it because the two models share one endpoint and one signing name, and it
+# is the front door that routes an ELBv2 envelope to the ELBv2 model.
+service-com-amazonaws-elasticloadbalancingv2-elasticloadbalancing-v10 = { workspace = true }
+service-com-amazonaws-elasticloadbalancing-elasticloadbalancing-v7 = { workspace = true }
+# Amazon MemoryDB, for the `AWS::MemoryDB::ParameterGroup` and `AWS::MemoryDB::SubnetGroup`
+# a stack really creates there (`state::provisioner::memorydb_groups`): a suite that deploys
+# one must have its owning service mounted beside CloudFormation, or the create is refused
+# and the stack fails.
+service-com-amazonaws-memorydb-amazonmemorydb = { workspace = true }
+# Amazon Connect Customer Profiles, for the `AWS::CustomerProfiles::Domain` a stack really
+# creates there (`state::provisioner::customer_profiles_domains`): a suite that deploys one
+# must have its owning service mounted beside CloudFormation, or the create is refused and the
+# stack fails — and the domain the stack published is read back, and driven, through that
+# service's own wire.
+service-com-amazonaws-customerprofiles-customerprofiles-20200815 = { workspace = true }
+# Recycle Bin, for the `AWS::Rbin::Rule` a stack really creates there
+# (`state::provisioner::rbin_rules`): a suite that deploys one must have its owning service
+# mounted beside CloudFormation, or the create is refused and the stack fails — and the
+# retention rule the stack published is read back through that service's own wire.
+service-com-amazonaws-rbin-amazonrecyclebin = { workspace = true }
+# AWS Amplify, for the `AWS::Amplify::App` and `AWS::Amplify::Branch` a stack really creates
+# there (`state::provisioner::amplify_apps`, `::amplify_branches`): a suite that deploys one
+# must have its owning service mounted beside CloudFormation, or the create is refused and the
+# stack fails — and the branch the stack published is read back through that service's own wire.
+service-com-amazonaws-amplify-amplify = { workspace = true }
+# Amazon EKS, for the `AWS::EKS::Cluster` a stack really creates there and the
+# `AWS::EKS::Addon` and `AWS::EKS::Nodegroup` it installs on that cluster
+# (`state::provisioner::eks_cluster_workloads`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack
+# fails — and the add-on and the node group the stack published are read back through that
+# service's own wire.
+service-com-amazonaws-eks-awswesleyfrontend = { workspace = true }
+# Neptune Analytics, for the `AWS::NeptuneGraph::Graph` and the
+# `AWS::NeptuneGraph::GraphSnapshot` of one a stack really creates there
+# (`state::provisioner::neptune_graphs`): a suite that deploys one must have its owning
+# service mounted beside CloudFormation, or the create is refused and the stack fails — and
+# the graph and the snapshot the stack published are read back through that service's own
+# wire.
+service-com-amazonaws-neptunegraph-amazonneptunegraph = { workspace = true }
+# Amazon Redshift Serverless, for the `AWS::RedshiftServerless::Namespace`, `::Workgroup` and
+# `::Snapshot` a stack really creates there (`state::provisioner::redshift_serverless`): a suite
+# that deploys one must have its owning service mounted beside CloudFormation, or the create is
+# refused and the stack fails — and the namespace, the workgroup and the snapshot the stack
+# published are read back through that service's own wire.
+service-com-amazonaws-redshiftserverless-redshiftserverless = { workspace = true }
+# CloudWatch Application Signals, for the `AWS::ApplicationSignals::ServiceLevelObjective`,
+# `::GroupingConfiguration` and `::InstrumentationConfig` a stack really creates there
+# (`state::provisioner::application_signals`): a suite that deploys one must have its owning
+# service mounted beside CloudFormation, or the create is refused and the stack fails — and the
+# objective, the configuration and the instrumentation point the stack published are read back
+# through that service's own wire.
+service-com-amazonaws-applicationsignals-applicationsignals = { workspace = true }
+# AWS Cloud Map, for the `AWS::ServiceDiscovery::HttpNamespace`, `::PublicDnsNamespace`,
+# `::PrivateDnsNamespace`, `::Service` and `::Instance` a stack really creates there
+# (`state::provisioning::service_discovery`): a suite that deploys one must have its owning
+# service mounted beside CloudFormation, or the create is refused and the stack fails — and the
+# ids the stack publishes are read back through that service's own wire.
+service-com-amazonaws-servicediscovery-route53autonaming-v20170314 = { workspace = true }
+# Amazon Route 53, which a Cloud Map DNS namespace's hosted zone is created in: the
+# `HostedZoneId` such a namespace publishes is the id of a zone that service holds, so it is
+# mounted beside Cloud Map.
+service-com-amazonaws-route53-awsdnsv20130401 = { workspace = true }
+# Billing and Cost Management Dashboards, for the `AWS::BCM::Dashboard` and the
+# `AWS::BCM::ScheduledReport` on one a stack really creates there
+# (`state::provisioner::bcm_dashboards`): a suite that deploys one must have its owning
+# service mounted beside CloudFormation, or the create is refused and the stack fails — and the
+# dashboard and the report the stack published are read back through that service's own wire.
+service-com-amazonaws-bcmdashboards-awsbcmdashboardsservice = { workspace = true }
+# AWS IoT Core Device Advisor, for the `AWS::IoTCoreDeviceAdvisor::SuiteDefinition` a stack
+# really creates there (`state::provisioner::iot_core_device_advisor_suite_definitions`): a
+# suite that deploys one must have its owning service mounted beside CloudFormation, or the
+# create is refused and the stack fails — and the suite the stack published is read back
+# through that service's own wire.
+service-com-amazonaws-iotdeviceadvisor-iotsenateservice = { workspace = true }
+# AWS Network Security Manager, for the `AWS::NetworkSecurityManager::Rule`, `::Template`,
+# `::Policy` and `::Scope` a stack really creates there
+# (`state::provisioner::network_security_manager`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack fails —
+# and the entities the stack published are read back through that service's own wire.
+service-com-amazonaws-networksecuritymanager-piccolocustomerapiservice = { workspace = true }
+# AWS Direct Connect, for the `AWS::DirectConnect::DirectConnectGateway` and the
+# `AWS::DirectConnect::ResiliencyGroup` a stack really creates there
+# (`state::provisioner::directconnect_resources`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack fails —
+# and the gateway and the group the stack published are read back through that service's own
+# wire.
+service-com-amazonaws-directconnect-overtureservice = { workspace = true }
+# Amazon Data Lifecycle Manager, for the `AWS::DLM::LifecyclePolicy` a stack really creates
+# there (`state::provisioner::dlm_lifecycle_policies`): a suite that deploys one must have its
+# owning service mounted beside CloudFormation, or the create is refused and the stack fails —
+# and the lifecycle policy the stack published is read back through that service's own wire.
+service-com-amazonaws-dlm-dlm-20180112 = { workspace = true }
+
+[lints]
+workspace = true

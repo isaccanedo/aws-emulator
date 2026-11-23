@@ -1,0 +1,67 @@
+[package]
+name = "service-com-amazonaws-datasync-fmrsservice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Encodes/decodes ListTasks' opaque NextToken cursor.
+hex = { workspace = true }
+# The tree's shared readings this service needs: the one in-process Amazon S3 client a
+# task execution moves objects through, the one question put to IAM about what a
+# location's bucket access role allows, and the one ARN parse.
+service-common = { path = "../common" }
+# The AWS SDK for Amazon S3, driven over the in-process callback
+# (`OperationContext::callback`): a task execution between two Amazon S3 locations lists,
+# reads, writes and deletes the objects of THIS emulator's own object store
+# (`state::transfer`). Only the generated client is needed — the emulator supplies the
+# transport, so the SDK's own HTTPS stack and runtime are left out.
+aws-sdk-s3 = { version = "1", default-features = false }
+# Percent-encodes the `x-amz-tagging` a transfer writes a destination object's tag set
+# in: that header's value is URL-encoded query parameters (`state::transfer`).
+percent-encoding = "2"
+# The AWS SDK for Amazon EFS, driven over the same in-process callback: the file system an
+# Amazon EFS location references is a resource of THAT service, so the create resolves it
+# with `DescribeFileSystems` before it stores the location (`state::efs_file_system`). Only
+# the generated client is needed — the emulator supplies the transport, so the SDK's own
+# HTTPS stack and runtime are left out.
+aws-sdk-efs = { version = "1", default-features = false }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+sha2 = { workspace = true }
+# Both sides of a transfer between Amazon S3 locations are buckets of this emulator's own
+# object store, and the role a location names is a record of its own IAM, so the suite
+# that drives an execution end to end mounts those two services beside this one on ONE
+# engine: the objects the destination ends up holding are real objects, and the access the
+# prepare step resolves is a real role policy.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+# The AWS SDK for IAM, driven over the same in-process callback: that suite creates the
+# bucket access role and changes its inline policy through IAM's own API.
+aws-sdk-iam = { version = "1", default-features = false }
+# The file system an Amazon EFS location references is a resource of Amazon EFS, so the
+# suite that drives the create's file-system resolution mounts that service beside this one
+# on ONE engine: every file system a case names is one Amazon EFS really minted.
+service-com-amazonaws-efs-magnolioapiservice-v20150201 = { workspace = true }
+
+[lints]
+workspace = true

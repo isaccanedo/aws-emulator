@@ -1,0 +1,49 @@
+[package]
+name = "service-com-amazonaws-swf-simpleworkflowservice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+# `time` for the bound on how long a Lambda task waits for its invocation.
+tokio = { workspace = true, features = ["time"] }
+bytes = { workspace = true }
+http = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# Invokes the Lambda function a `ScheduleLambdaFunction` decision names, in process through
+# the emulator's own AWS Lambda, so a Lambda task reaches a terminal event.
+aws-sdk-lambda = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# Reads the Region out of a Lambda function ARN a decision names, so the invocation is
+# addressed to the Region that ARN names.
+service-common = { path = "../common" }
+# Hashes the unique, server-generated `runId` StartWorkflowExecution mints and stores
+# (moved up from `[dev-dependencies]`, where the scaffold placed them).
+sha2 = { workspace = true }
+hex = { workspace = true }
+# Writes the server-generated `runId` in base64, the alphabet Amazon SWF's own run ids
+# are written in.
+base64 = "0.22"
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# `test-util` on top of the workspace features: the suites that let a long poll's own
+# documented 60-second hold run out do it on a PAUSED clock, so virtual time carries the
+# wait and no test sleeps it out.
+tokio = { workspace = true, features = ["time", "test-util"] }
+
+[lints]
+workspace = true

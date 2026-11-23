@@ -1,0 +1,169 @@
+[package]
+name = "service-com-amazonaws-redshift-redshiftserviceversion20121201"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+engine = { workspace = true }
+smithy-macros = { workspace = true }
+aws-smithy-schema = { workspace = true }
+aws-smithy-schema-server = { workspace = true }
+smithy-server-runtime = { workspace = true }
+emulator-server = { workspace = true }
+emulator-telemetry = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+aws-smithy-types = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+bytes = { workspace = true }
+http = { workspace = true }
+# A resource policy is held in the service's own canonical form, which keeps the
+# document's own member ORDER (`state::canonical_resource_policy`); the feature
+# is what makes `serde_json`'s object map an insertion-ordered one rather than a
+# sorted one, in a build of this crate alone as well as in a build of the
+# workspace. Features are additive and are not recorded in Cargo.lock, so this
+# adds no locked package.
+serde_json = { workspace = true, features = ["preserve_order"] }
+tracing = { workspace = true }
+# Stable, content-addressed derivation of a cluster's namespace id and of the
+# managed VPC endpoint host token (never a per-run value), and of the per-response
+# correlation id the awsQuery `<ErrorResponse>` envelope carries
+# (`service::query_error_envelope::new_request_id`).
+sha2 = { workspace = true }
+hex = { workspace = true }
+# The KMS client `CreateSnapshotCopyGrant` resolves the `KmsKeyId` it is given
+# through, over the in-process callback into this same emulator (no network client
+# feature is enabled: the transport is the emulator's own inbound listener).
+aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+# The SNS client an event notification is published through, over the same
+# in-process callback: a control-plane write raises the Redshift event its
+# published catalog lists for it, and every subscription scoped to that event is
+# published to on its topic.
+aws-sdk-sns = { version = "1", default-features = false }
+# The EC2 client a cluster subnet group's subnets are resolved through, over the
+# same in-process callback: a subnet, the VPC that contains it and the
+# Availability Zone it lies in are EC2's facts, so `state::ec2_subnets` asks EC2
+# what the account has rather than deriving a network of its own.
+aws-sdk-ec2 = { version = "1", default-features = false }
+# The Region-label grammar the EC2 endpoint a hop addresses is read under, shared
+# by every service that resolves a caller-supplied Region into an endpoint URL.
+service-common = { path = "../common" }
+# The `cron(...)` half of a snapshot schedule's definitions is read by this
+# maintained parser rather than by a hand-written grammar, and `chrono` (which it
+# is written in) is what the invocation times it yields are computed in
+# (`state::snapshot_schedules`).
+cron = "0.15"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+# The Redshift Serverless client the SERVERLESS arm of a namespace registration
+# change is resolved through, over the same in-process callback: a serverless
+# namespace and its workgroup are resources of that control plane, so whether
+# the pair a `RegisterNamespace` / `DeregisterNamespace` names exists is a
+# question only it can answer (`state::serverless`).
+aws-sdk-redshiftserverless = { version = "1", default-features = false }
+# The Amazon S3 client `EnableLogging` resolves the audit-log bucket through, and
+# the one a zero-ETL integration's `SourceArn` is resolved through when it names a
+# bucket, over the same in-process callback: whether the account has the bucket,
+# and what its policy permits, are facts of the service that owns it
+# (`state::logging`, `state::zero_etl_source`).
+aws-sdk-s3 = { version = "1", default-features = false }
+# The Amazon DynamoDB client the other arm of that same `SourceArn` is resolved
+# through, over the same in-process callback: the table a `CreateIntegration`
+# replicates is a resource of THAT service, so whether it exists is a question
+# only it can answer (`state::zero_etl_source`).
+aws-sdk-dynamodb = { version = "1", default-features = false }
+# A cluster snapshot holds the cluster's DATA, and a cluster's databases live in
+# the SQL engine the Redshift Data API runs statements on — so the copy a snapshot
+# carries is taken and written back through that crate's
+# `state::capture_warehouse` / `state::restore_warehouse` seam
+# (`state::cluster_data`) rather than kept as a second copy of the data here. No
+# SQL type crosses into this crate: the capture is opaque.
+service-com-amazonaws-redshiftdata-redshiftdata = { workspace = true }
+# Amazon Redshift publishes the HealthStatus metric of every cluster it runs, and
+# a CloudWatch metric has ONE home: the datapoints go into the CloudWatch
+# emulator's own metric store — the store `PutMetricData` writes and
+# `GetMetricStatistics` reads — through that crate's `state` seam
+# (`state::cluster_metrics`), rather than into a second store here.
+service-com-amazonaws-cloudwatch-graniteserviceversion20100801 = { workspace = true }
+# An IAM Identity Center application is a resource OF an Identity Center instance,
+# so whether the instance a `CreateRedshiftIdcApplication` /
+# `CreateQev2IdcApplication` names exists is a question only the service that owns
+# the account's instances can answer; its store is read (never written) through
+# that crate's `state` seam (`state::identity_center`).
+service-com-amazonaws-ssoadmin-swbexternalservice = { workspace = true }
+# WHO a request speaks for is the AWS STS service's answer: the credentials a
+# `GetClusterCredentialsWithIAM` maps 1:1 to an IAM identity are resolved through
+# that crate's own accessors (`state::caller_identity`), so this service and
+# `sts:GetCallerIdentity` report one principal for one credential.
+service-com-amazonaws-sts-awssecuritytokenservicev20110615 = { workspace = true }
+
+[build-dependencies]
+emulator-core-build-support = { workspace = true }
+
+[dev-dependencies]
+# One `mod` per `tests/all/<name>.rs`, so a suite is declared by being there
+# rather than by a hand-kept list. A workspace dependency this repository
+# already locks.
+automod = { workspace = true }
+# `tokio`'s timer, for the one test that waits out a clock-owed transition, and
+# its socket and byte-stream helpers, for the suite that drives the PostgreSQL
+# wire a cluster publishes from a client of its own in this same process. The
+# crate's regular dependency on tokio keeps the workspace feature set; features
+# are additive and are not recorded in Cargo.lock, so this adds no locked
+# package. The suite adds no dev-dependency from crates.io: a new locked package
+# cannot be squash-merged against a mainline that rewrites Cargo.lock
+# continuously, so the XML reader and the form encoder it needs are local to
+# `tests/all/cluster_lifecycle.rs` and documented there. The entries below are
+# workspace members, or packages this repository already locks.
+tokio = { workspace = true, features = ["io-util", "net", "time"] }
+# The client side of the in-band TLS upgrade a `sslmode=require` PostgreSQL
+# session negotiates on a cluster's endpoint, which
+# `tests/all/cluster_engine_endpoint.rs` and `tests/all/cluster_data_plane.rs`
+# run against the core's own listener. Both are already in this repository's
+# Cargo.lock (the same pair the Lightsail engine-endpoint suite uses), so naming
+# them here adds no locked package.
+tokio-rustls = "0.26"
+rustls = { workspace = true }
+# The snapshot-copy-grant KMS suite mounts the KMS service beside Redshift on one
+# engine, because `CreateSnapshotCopyGrant` resolves the `KmsKeyId` it is given by
+# calling it.
+service-com-amazonaws-kms-trentservice = { workspace = true }
+# The event-notification suite mounts the SNS service beside Redshift on one
+# engine, because a raised Redshift event is published onto the subscription's
+# Amazon SNS topic. Another workspace member this repository already locks.
+service-com-amazonaws-sns-amazonsimplenotificationservice = { workspace = true }
+# The subnet-group suites mount Amazon EC2 beside Redshift on one engine, because
+# the subnets a cluster subnet group is made of are ITS resources: a suite mints
+# them there and names them here. Another workspace member this repository
+# already locks.
+service-com-amazonaws-ec2-amazonec2 = { workspace = true }
+# The namespace-registration suite mounts the Redshift Serverless control plane
+# beside Redshift on one engine, because the serverless namespace and workgroup a
+# registration change names are ITS resources: the suite creates them there and
+# registers them here. Another workspace member this repository already locks.
+service-com-amazonaws-redshiftserverless-redshiftserverless = { workspace = true }
+# The zero-ETL source suite mounts Amazon DynamoDB beside Redshift on one engine,
+# because the table a `CreateIntegration` replicates is ITS resource: the suite
+# creates the table there and names it here. Another workspace member this
+# repository already locks.
+service-com-amazonaws-dynamodb-dynamodb-20120810 = { workspace = true }
+# The audit-logging suite mounts Amazon S3 beside Redshift on one engine, because
+# the bucket `EnableLogging` names is ITS resource: the suite creates the bucket
+# and puts the delivery policy on it there, and enables logging here. Another
+# workspace member this repository already locks.
+service-com-amazonaws-s3-amazons3 = { workspace = true }
+# The same suite mounts Amazon CloudWatch Logs beside Redshift on one engine,
+# because the log groups a `cloudwatch` audit-log delivery is delivered into are
+# ITS resources: the suite reads them back through that service's own
+# `DescribeLogGroups` rather than out of this service's store. Another workspace
+# member this repository already locks.
+service-com-amazonaws-cloudwatchlogs-logs-20140328 = { workspace = true }
+# The scheduled-action precondition suite mounts IAM beside Redshift on one
+# engine, because the role a scheduled action runs as is ITS resource: the suite
+# creates the role and its trust policy there, and names it here. Another
+# workspace member this repository already locks.
+service-com-amazonaws-iam-awsidentitymanagementv20100508 = { workspace = true }
+
+[lints]
+workspace = true
